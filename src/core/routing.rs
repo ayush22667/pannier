@@ -81,24 +81,36 @@ async fn road_legs(state: &AppState, engine: &RoadEngine, points: &[LatLng]) -> 
         Ok(_) => {}
         Err(error) => tracing::warn!(?error, "route cache unavailable"),
     }
+    ask(state, engine, &path, points.len())
+        .await
+        .map(|road| road.legs)
+}
+
+/// Asks the engine once for both the times and the shape, and caches both: whoever is told
+/// the arrival time usually draws the line next, and requests per minute are limited.
+async fn ask(state: &AppState, engine: &RoadEngine, path: &str, points: usize) -> Option<Road> {
     if engine.is_resting() {
         return None;
     }
-    let legs = match engine.legs(&path, points.len()).await {
-        Ok(legs) => legs,
+    let road = match engine.road(path, points).await {
+        Ok(road) => road,
         // Says something about these points, not about the engine.
         Err(RoutingError::NoRoute) => return None,
         Err(error) => {
-            tracing::warn!(%error, "routing engine failed, estimating without it for a while");
+            tracing::warn!(%error, "routing engine failed, doing without it for a while");
             engine.rest();
             return None;
         }
     };
     let ttl = state.settings.routing.cache_ttl_secs;
-    if let Err(error) = state.redis.cache_route(&path, &legs, ttl).await {
+    let cached = tokio::try_join!(
+        state.redis.cache_route(path, &road.legs, ttl),
+        state.redis.cache_shape(path, &road.line, ttl),
+    );
+    if let Err(error) = cached {
         tracing::warn!(?error, "cannot cache a route");
     }
-    Some(legs)
+    Some(road)
 }
 
 /// The line to draw for a drive, and whether it follows roads.
@@ -128,8 +140,7 @@ pub async fn trace(state: &AppState, points: &[LatLng]) -> RoadPath {
     }
 }
 
-/// Like [`road_legs`], for the shape: cached under the same rounded path, and silent while
-/// the engine rests.
+/// Like [`road_legs`], for the shape.
 async fn road_shape(
     state: &AppState,
     engine: &RoadEngine,
@@ -141,23 +152,9 @@ async fn road_shape(
         Ok(None) => {}
         Err(error) => tracing::warn!(?error, "route cache unavailable"),
     }
-    if engine.is_resting() {
-        return None;
-    }
-    let line = match engine.shape(&path, points.len()).await {
-        Ok(line) => line,
-        Err(RoutingError::NoRoute) => return None,
-        Err(error) => {
-            tracing::warn!(%error, "routing engine failed, drawing without it for a while");
-            engine.rest();
-            return None;
-        }
-    };
-    let ttl = state.settings.routing.cache_ttl_secs;
-    if let Err(error) = state.redis.cache_shape(&path, &line, ttl).await {
-        tracing::warn!(?error, "cannot cache a route's shape");
-    }
-    Some(line)
+    ask(state, engine, &path, points.len())
+        .await
+        .map(|road| road.line)
 }
 
 /// The points as the Directions API wants them, longitude first. Four decimals are about
@@ -176,7 +173,7 @@ enum RoutingError {
     Transport(#[from] reqwest::Error),
     #[error("engine answered {status} {code}")]
     Refused { status: StatusCode, code: String },
-    #[error("engine answered with unusable legs")]
+    #[error("engine answered with an unusable route")]
     Malformed,
     #[error("no road connects these points")]
     NoRoute,
@@ -230,45 +227,30 @@ impl RoadEngine {
             .unwrap_or_else(PoisonError::into_inner) = Some(Instant::now() + self.retry_after);
     }
 
-    /// Driving seconds for each leg of the path.
-    async fn legs(&self, path: &str, points: usize) -> Result<Vec<f64>, RoutingError> {
-        let route = self.directions(path, points, false).await?;
+    /// The road through every point of the path.
+    async fn road(&self, path: &str, points: usize) -> Result<Road, RoutingError> {
+        let route = self.directions(path, points).await?;
         let legs: Vec<f64> = route.legs.into_iter().map(|leg| leg.duration).collect();
-        let usable = legs.len() + 1 == points && legs.iter().all(|s| s.is_finite() && *s >= 0.0);
-        if usable {
-            Ok(legs)
-        } else {
-            Err(RoutingError::Malformed)
-        }
-    }
-
-    /// The road the path follows, as the points to draw a line through.
-    async fn shape(&self, path: &str, points: usize) -> Result<Vec<LatLng>, RoutingError> {
-        let route = self.directions(path, points, true).await?;
         let line: Vec<LatLng> = route
             .geometry
-            .map(|geometry| geometry.coordinates)
-            .unwrap_or_default()
+            .coordinates
             .into_iter()
             .filter(|(lng, lat)| lng.is_finite() && lat.is_finite())
             // GeoJSON puts the longitude first.
             .map(|(lng, lat)| LatLng::new(lat, lng))
             .collect();
-        if line.len() >= 2 {
-            Ok(line)
+        let usable = legs.len() + 1 == points
+            && legs.iter().all(|s| s.is_finite() && *s >= 0.0)
+            && line.len() >= 2;
+        if usable {
+            Ok(Road { legs, line })
         } else {
             Err(RoutingError::Malformed)
         }
     }
 
-    /// One Directions request. The road's shape is left out unless asked for: it is by far
-    /// the larger part of an answer, and timing a drive does not need it.
-    async fn directions(
-        &self,
-        path: &str,
-        points: usize,
-        with_shape: bool,
-    ) -> Result<Route, RoutingError> {
+    /// One Directions request.
+    async fn directions(&self, path: &str, points: usize) -> Result<Route, RoutingError> {
         #[derive(Deserialize)]
         struct Answer {
             code: String,
@@ -278,14 +260,12 @@ impl RoadEngine {
 
         let radiuses = vec![MAX_METRES_TO_ROAD.to_string(); points].join(";");
         let url = format!("{}/{path}", self.directions_url);
-        let mut query = vec![
-            ("overview", if with_shape { "full" } else { "false" }),
+        let query = [
+            ("overview", "full"),
+            ("geometries", "geojson"),
             ("radiuses", radiuses.as_str()),
             ("access_token", self.token.expose_secret()),
         ];
-        if with_shape {
-            query.push(("geometries", "geojson"));
-        }
         let url =
             reqwest::Url::parse_with_params(&url, query).map_err(|_| RoutingError::Malformed)?;
         let sent = self.http.get(url).send().await;
@@ -325,13 +305,20 @@ impl RoadEngine {
     }
 }
 
+/// A drive along real roads.
+struct Road {
+    /// Driving seconds between each pair of neighbouring points.
+    legs: Vec<f64>,
+    /// The points to draw a line through.
+    line: Vec<LatLng>,
+}
+
 /// The first route of a Directions answer.
 #[derive(Deserialize)]
 struct Route {
     #[serde(default)]
     legs: Vec<Leg>,
-    /// Only there when the shape was asked for.
-    geometry: Option<Geometry>,
+    geometry: Geometry,
 }
 
 #[derive(Deserialize)]

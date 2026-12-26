@@ -75,8 +75,9 @@ async fn route(
             let legs = uri.path().matches(';').count();
             let legs = vec![json!({"duration": LEG_SECS, "distance": 1}); legs];
             let mut route = json!({"legs": legs});
-            // The road's shape comes only when it is asked for, as with the real engine.
-            if uri.query().is_some_and(|q| q.contains("overview=full")) {
+            // As with the real engine, the road's shape comes as GeoJSON only on request.
+            let query = uri.query().unwrap_or_default();
+            if query.contains("overview=full") && query.contains("geometries=geojson") {
                 route["geometry"] = json!({"type": "LineString", "coordinates": ROAD});
             }
             (
@@ -180,8 +181,6 @@ async fn the_line_to_draw_follows_the_road_and_is_cached() {
     let order = place(&app, &actors, 500.0).await;
     let customer = &actors.customers[0].token;
     let path = format!("/api/orders/{}/route", order["id"].as_str().unwrap());
-    let asked_for_times = engine.asked().len();
-
     let line = app.get(&path, customer).await.expect(200);
     assert_eq!(line["source"], "road");
     let road: Vec<Value> = ROAD
@@ -190,11 +189,10 @@ async fn the_line_to_draw_follows_the_road_and_is_cached() {
         .collect();
     assert_eq!(line["points"], json!(road));
 
-    // Asked once for the shape, however often the map is drawn.
+    // The request that timed the ride also brought its shape, however often it is drawn.
     assert_eq!(app.get(&path, customer).await.expect(200), line);
     let asked = engine.asked();
-    assert_eq!(asked.len(), asked_for_times + 1, "{asked:?}");
-    assert!(asked[asked_for_times].contains("geometries=geojson"));
+    assert_eq!(asked.len(), 1, "{asked:?}");
 
     // Only the order's parties get its route.
     app.get(&path, &actors.riders[0].token)
