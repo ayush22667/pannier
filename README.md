@@ -274,6 +274,8 @@ The quickest way in is **Set up test city** on the first page. It creates a cust
 
 To play a part yourself, turn **Autopilot** off in the top bar and pick the restaurant or a rider from the list next to it. One tab per account lets you see both sides at once.
 
+The sign-in page lists these accounts under **Continue as**, so you can go back to any of them for 24 hours without a password. **Sign out** removes only the account in use.
+
 The line on the map follows the streets when the service has a Mapbox token (`PANNIER__ROUTING__MAPBOX_TOKEN`), and the riders ride along it. Without one the line is dotted and only joins the stops.
 
 The menu is the app's own sample: the service has no menus, and an order carries its dishes and prices.
