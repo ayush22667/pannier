@@ -460,8 +460,6 @@ Without Docker, use ports 5432 and 6379 instead.
 
 CI also runs `cargo fmt --check` and `cargo clippy --all-targets --locked -- -D warnings`.
 
-Read [ARCHITECTURE.md](ARCHITECTURE.md) before changing anything around dispatch.
-
 
 ## AI usage log
 
