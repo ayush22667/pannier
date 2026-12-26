@@ -2,7 +2,7 @@
 
 Backend for a food delivery service: it takes orders, finds a rider for each one, and shows customers where their food is.
 
-[Quick start](#quick-start) | [Test logins](#test-logins) | [Feature status](#feature-status) | [API](#api) | [Configuration](#configuration) | [AI usage](#ai-usage-log) | [Architecture](ARCHITECTURE.md)
+[Quick start](#quick-start) | [Try out the API](#try-out-the-api) | [Test logins](#test-logins) | [Feature status](#feature-status) | [API](#api) | [Configuration](#configuration) | [AI usage](#ai-usage-log) | [Architecture](ARCHITECTURE.md)
 
 ![License: MIT](https://img.shields.io/badge/license-MIT-informational)
 ![Rust 1.94.1+](https://img.shields.io/badge/rust-1.94.1%2B-orange)
@@ -84,75 +84,176 @@ You need [Rust](https://rustup.rs) 1.94.1 or newer, Postgres 14 or newer, and Re
    cargo run --release
    ```
 
-### Deliver your first order
+## Try out the API
 
-Open another terminal. You'll need `curl`, `jq` and `openssl`.
+These steps take one order from checkout to the door. Replace the values in `<ANGLE_BRACKETS>` with the ones you get back. Responses are shortened.
 
-Create a rider, a restaurant and a customer with the test hook, which returns a token for each:
+### 1. Create the accounts
 
-```sh
-BASE=http://localhost:8080
-JSON='Content-Type: application/json'
-
-ACTORS=$(curl -s $BASE/api/eval/actors -H "$JSON" -d '{
-  "riders": 1, "restaurants": 1, "customers": 1,
-  "near": {"lat": 12.9716, "lng": 77.5946}, "rider_capacity": 2}')
-
-CUSTOMER=$(echo "$ACTORS" | jq -r '.customers[0].token')
-RESTAURANT=$(echo "$ACTORS" | jq -r '.restaurants[0].token')
-RESTAURANT_ID=$(echo "$ACTORS" | jq -r '.restaurants[0].id')
-RIDER=$(echo "$ACTORS" | jq -r '.riders[0].token')
-RIDER_ID=$(echo "$ACTORS" | jq -r '.riders[0].id')
-```
-
-Place an order as the customer, and follow it in the background:
+Register a customer:
 
 ```sh
-ORDER=$(curl -s $BASE/api/orders -H "Authorization: Bearer $CUSTOMER" \
-  -H "Idempotency-Key: demo-$(date +%s)" -H "$JSON" -d '{
-    "restaurant_id": "'$RESTAURANT_ID'",
-    "items": [{"name": "Paneer Roll", "qty": 2, "price": 120}],
-    "dropoff": {"lat": 12.98, "lng": 77.60}}' | jq -r .id)
-
-curl -sN $BASE/api/orders/$ORDER/track -H "Authorization: Bearer $CUSTOMER" &
+curl --request POST http://localhost:8080/api/auth/register \
+  --header 'Content-Type: application/json' \
+  --data '{
+    "email": "customer@example.com",
+    "password": "customer-password",
+    "name": "Asha",
+    "role": "customer"
+  }'
 ```
 
-Pay for it by sending the webhook a payment provider would send. `whsec_local_dev` is the development secret from `.env.example`.
+```json
+{
+  "user": { "id": "user_01a2b12c95c270b798700b7fa7354cb5", "role": "customer", "name": "Asha", "email": "customer@example.com" },
+  "token": "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9…"
+}
+```
+
+Use the `token` for that user's requests. A restaurant also needs a location:
 
 ```sh
-BODY='{"id":"evt_'$(date +%s)'","type":"payment.succeeded","data":{"order_id":"'$ORDER'","amount":240}}'
-T=$(date +%s)
-SIG=$(printf '%s.%s' "$T" "$BODY" | openssl dgst -sha256 -hmac whsec_local_dev -hex | awk '{print $NF}')
-curl -so /dev/null $BASE/api/payments/webhook -H "X-Signature: t=$T,v1=$SIG" --data-raw "$BODY"
+curl --request POST http://localhost:8080/api/auth/register \
+  --header 'Content-Type: application/json' \
+  --data '{
+    "email": "restaurant@example.com",
+    "password": "restaurant-password",
+    "name": "Roll House",
+    "role": "restaurant",
+    "location": { "lat": 12.9716, "lng": 77.5946 }
+  }'
 ```
 
-Mark the food ready as the restaurant, then accept the offer as the rider:
+And a rider needs a capacity, which is how many orders they can carry at once:
 
 ```sh
-curl -so /dev/null $BASE/api/orders/$ORDER/status -H "Authorization: Bearer $RESTAURANT" -H "$JSON" -d '{"status": "READY"}'
-sleep 1
-OFFER=$(curl -s $BASE/api/riders/$RIDER_ID/offers -H "Authorization: Bearer $RIDER" | jq -r '.offers[0].offer_id')
-curl -so /dev/null -X POST $BASE/api/riders/$RIDER_ID/offers/$OFFER/accept -H "Authorization: Bearer $RIDER"
+curl --request POST http://localhost:8080/api/auth/register \
+  --header 'Content-Type: application/json' \
+  --data '{
+    "email": "rider@example.com",
+    "password": "rider-password",
+    "name": "Ravi",
+    "role": "rider",
+    "capacity": 2
+  }'
 ```
 
-Pick the food up, move, and deliver it:
+### 2. Bring the rider online
+
+A real rider app sends this every 5 seconds, and a rider who is silent for 60 seconds goes offline. Send it again if you pause between steps, until the food is picked up.
 
 ```sh
-curl -so /dev/null $BASE/api/orders/$ORDER/status -H "Authorization: Bearer $RIDER" -H "$JSON" -d '{"status": "PICKED_UP"}'
-curl -so /dev/null $BASE/api/riders/$RIDER_ID/location -H "Authorization: Bearer $RIDER" -H "$JSON" -d '{"lat": 12.976, "lng": 77.597}'
-curl -so /dev/null $BASE/api/orders/$ORDER/status -H "Authorization: Bearer $RIDER" -H "$JSON" -d '{"status": "DELIVERED"}'
+curl --request POST http://localhost:8080/api/riders/<RIDER_ID>/location \
+  --header 'Authorization: Bearer <RIDER_TOKEN>' \
+  --header 'Content-Type: application/json' \
+  --data '{ "lat": 12.9730, "lng": 77.5950 }'
 ```
 
-The stream shows every step and closes once the order is delivered (shortened here):
+### 3. Place an order
+
+```sh
+curl --request POST http://localhost:8080/api/orders \
+  --header 'Authorization: Bearer <CUSTOMER_TOKEN>' \
+  --header 'Idempotency-Key: first-order' \
+  --header 'Content-Type: application/json' \
+  --data '{
+    "restaurant_id": "<RESTAURANT_ID>",
+    "items": [{ "name": "Paneer Roll", "qty": 2, "price": 120 }],
+    "dropoff": { "lat": 12.98, "lng": 77.60 }
+  }'
+```
+
+```json
+{
+  "id": "order_01a2b12c95e675a1a308210b1f29aa5d",
+  "status": "PLACED",
+  "total": 240,
+  "payment_status": "UNPAID",
+  "eta_seconds": 927
+}
+```
+
+To watch it live, open the tracking stream in a second terminal:
+
+```sh
+curl --no-buffer http://localhost:8080/api/orders/<ORDER_ID>/track \
+  --header 'Authorization: Bearer <CUSTOMER_TOKEN>'
+```
+
+### 4. Pay for it
+
+In production the payment provider sends this webhook. Locally you sign it yourself, with the secret from `.env.example`:
+
+```sh
+BODY='{"id":"evt_1","type":"payment.succeeded","data":{"order_id":"<ORDER_ID>","amount":240}}'
+TIMESTAMP=$(date +%s)
+SIGNATURE=$(printf '%s.%s' "$TIMESTAMP" "$BODY" | openssl dgst -sha256 -hmac 'whsec_local_dev' -hex | awk '{print $NF}')
+
+curl --request POST http://localhost:8080/api/payments/webhook \
+  --header "X-Signature: t=$TIMESTAMP,v1=$SIGNATURE" \
+  --data-raw "$BODY"
+```
+
+```json
+{ "received": true, "duplicate": false }
+```
+
+The order is now `ACCEPTED`.
+
+### 5. Mark the food ready
+
+```sh
+curl --request POST http://localhost:8080/api/orders/<ORDER_ID>/status \
+  --header 'Authorization: Bearer <RESTAURANT_TOKEN>' \
+  --header 'Content-Type: application/json' \
+  --data '{ "status": "READY" }'
+```
+
+This queues the order for dispatch.
+
+### 6. Accept the offer
+
+The rider is offered the order within a second or so:
+
+```sh
+curl http://localhost:8080/api/riders/<RIDER_ID>/offers \
+  --header 'Authorization: Bearer <RIDER_TOKEN>'
+```
+
+```json
+{
+  "offers": [
+    { "offer_id": "offer_01a2b12c96c3762b90bdc2c75e0eacf8", "order_id": "order_01a2b12c95e675a1a308210b1f29aa5d", "distance_m": 162 }
+  ]
+}
+```
+
+They have 30 seconds to accept it:
+
+```sh
+curl --request POST http://localhost:8080/api/riders/<RIDER_ID>/offers/<OFFER_ID>/accept \
+  --header 'Authorization: Bearer <RIDER_TOKEN>'
+```
+
+### 7. Deliver it
+
+Set `PICKED_UP`, and then send the same request with `DELIVERED`:
+
+```sh
+curl --request POST http://localhost:8080/api/orders/<ORDER_ID>/status \
+  --header 'Authorization: Bearer <RIDER_TOKEN>' \
+  --header 'Content-Type: application/json' \
+  --data '{ "status": "PICKED_UP" }'
+```
+
+The tracking stream shows each step, and closes after the last one:
 
 ```
-data: {"type":"snapshot","status":"PLACED","eta_seconds":927, …}
-data: {"type":"status","status":"ACCEPTED","eta_seconds":927, …}
-data: {"type":"status","status":"READY","eta_seconds":447, …}
-data: {"type":"rider_assigned","status":"READY","eta_seconds":558, …}
-data: {"type":"status","status":"PICKED_UP","eta_seconds":188, …}
-data: {"type":"location","status":"PICKED_UP","eta_seconds":164, …}
-data: {"type":"status","status":"DELIVERED","eta_seconds":0, …}
+data: {"type":"status","status":"ACCEPTED", …}
+data: {"type":"status","status":"READY", …}
+data: {"type":"rider_assigned","status":"READY", …}
+data: {"type":"status","status":"PICKED_UP", …}
+data: {"type":"status","status":"DELIVERED", …}
 ```
 
 ## Test logins
@@ -163,7 +264,17 @@ With the values in `.env.example`, the service creates one admin when it starts:
 |---|---|---|
 | admin | `admin@example.com` | `admin-dev-password` |
 
-Log in with `POST /api/auth/login`. For customers, restaurants and riders, `POST /api/eval/actors` returns ready-made accounts with tokens, as in the walkthrough above. You can also create your own with `POST /api/auth/register`.
+Log in with `POST /api/auth/login`. Register customers, restaurants and riders as shown above. To create many at once for a test, use `POST /api/eval/actors`, which returns a token for each:
+
+```sh
+curl --request POST http://localhost:8080/api/eval/actors \
+  --header 'Content-Type: application/json' \
+  --data '{
+    "riders": 5, "restaurants": 1, "customers": 2,
+    "near": { "lat": 12.9716, "lng": 77.5946 },
+    "rider_capacity": 2
+  }'
+```
 
 ## Simulator
 
@@ -302,7 +413,10 @@ A replayed event is never applied twice. Some providers keep retrying until they
 ### Support
 
 ```sh
-curl -s $BASE/api/support/ask -H "Authorization: Bearer $CUSTOMER" -H "$JSON" -d '{"question": "Why is my order late?"}'
+curl --request POST http://localhost:8080/api/support/ask \
+  --header 'Authorization: Bearer <CUSTOMER_TOKEN>' \
+  --header 'Content-Type: application/json' \
+  --data '{ "question": "Why is my order late?" }'
 ```
 
 You get back an `answer` to show the customer, along with the `facts` it was based on and the lookups that ran (`tool_calls`). If you don't say which order you mean, it picks your latest unfinished one.
