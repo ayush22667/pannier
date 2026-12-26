@@ -152,6 +152,14 @@ export interface Surge {
   multiplier: number;
 }
 
+export interface SimulatedRider {
+  id: string;
+  location: LatLng;
+  doing: "waiting" | "to_restaurant" | "to_customer";
+  /** The way to the restaurant or door they are riding to, which is the last point. */
+  ahead: LatLng[];
+}
+
 export interface SimulationRun {
   status: "running" | "passed" | "failed";
   started_at: string;
@@ -167,7 +175,8 @@ export interface SimulationRun {
   /** Seconds from ready to a rider. Known once the run has ended. */
   wait_p50_secs: number | null;
   wait_p95_secs: number | null;
-  riders: { id: string; location: LatLng }[];
+  riders: SimulatedRider[];
+  restaurants: LatLng[];
   report: string | null;
 }
 

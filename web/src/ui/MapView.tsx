@@ -4,7 +4,13 @@ import { useEffect, useRef } from "react";
 
 import type { LatLng } from "../api/types";
 
-export type PinKind = "restaurant" | "door" | "rider" | "point" | "dot";
+export type PinKind = "restaurant" | "door" | "rider" | "point" | CrowdKind;
+
+/** Smaller pins for showing many at once. They come and go, so the view is not fitted to them. */
+type CrowdKind = "waiting" | "fetching" | "delivering" | "home";
+
+const CROWD_SIZE: Record<CrowdKind, number> = { waiting: 12, fetching: 26, delivering: 26, home: 20 };
+const isCrowd = (kind: PinKind): kind is CrowdKind => kind in CROWD_SIZE;
 
 export interface Pin {
   id: string;
@@ -13,10 +19,19 @@ export interface Pin {
   label: string;
 }
 
+export interface Trail {
+  kind: "fetching" | "delivering";
+  points: LatLng[];
+}
+
+const TRAIL_KINDS = ["fetching", "delivering"] as const;
+
 interface Props {
   pins: Pin[];
   /** Drawn as a line through the points, in order. */
   path?: LatLng[];
+  /** Many thin lines at once, for example every rider's way to their next stop. */
+  trails?: Trail[];
   /** Whether `path` traces the streets. A line that only joins stops is drawn dotted. */
   pathFollowsRoads?: boolean;
   /** Called with the place a person clicked. Leaving it out makes the map read-only. */
@@ -37,22 +52,27 @@ const WORLD: LatLng = { lat: 20, lng: 0 };
 const STILL = { animate: false } as const;
 
 // One small drawing per kind of place, so a pin says what it is without a legend.
+const BIKE =
+  '<circle cx="6" cy="16.5" r="3.2"/><circle cx="18" cy="16.5" r="3.2"/><path d="m6 16.5 3.5-7H15l3 7M9.5 9.5 12 16.5M13.5 6.5H16"/>';
+const HOUSE = '<path d="M4 11.5 12 4l8 7.5M6.5 10v9.5h11V10M10 19.5v-5h4v5"/>';
 const GLYPH: Record<PinKind, string> = {
   restaurant:
     '<path d="M7 3v7a2 2 0 0 0 2 2v9M11 3v7a2 2 0 0 1-2 2M9 3v6M16 21v-7m0 0c-1.7 0-3-1.6-3-5s1.3-6 3-6v11Z"/>',
-  door: '<path d="M4 11.5 12 4l8 7.5M6.5 10v9.5h11V10M10 19.5v-5h4v5"/>',
-  rider:
-    '<circle cx="6" cy="16.5" r="3.2"/><circle cx="18" cy="16.5" r="3.2"/><path d="m6 16.5 3.5-7H15l3 7M9.5 9.5 12 16.5M13.5 6.5H16"/>',
+  door: HOUSE,
+  rider: BIKE,
   point: '<circle cx="12" cy="12" r="4"/>',
-  // One of many: only its colour and place matter.
-  dot: "",
+  waiting: "",
+  fetching: BIKE,
+  delivering: BIKE,
+  home: HOUSE,
 };
 
 function icon(kind: PinKind, label: string): L.DivIcon {
-  const size = kind === "dot" ? 14 : 36;
+  const size = isCrowd(kind) ? CROWD_SIZE[kind] : 36;
+  const crowd = isCrowd(kind) ? " pin--crowd" : "";
   return L.divIcon({
     className: "",
-    html: `<span class="pin pin--${kind}" title="${label.replace(/"/g, "&quot;")}"><svg viewBox="0 0 24 24" aria-hidden="true">${GLYPH[kind]}</svg></span>`,
+    html: `<span class="pin pin--${kind}${crowd}" title="${label.replace(/"/g, "&quot;")}"><svg viewBox="0 0 24 24" aria-hidden="true">${GLYPH[kind]}</svg></span>`,
     iconSize: [size, size],
     iconAnchor: [size / 2, size / 2],
   });
@@ -67,6 +87,7 @@ function icon(kind: PinKind, label: string): L.DivIcon {
 export function MapView({
   pins,
   path,
+  trails,
   pathFollowsRoads = false,
   onPick,
   fallbackCenter,
@@ -77,6 +98,8 @@ export function MapView({
   const map = useRef<L.Map | null>(null);
   const markers = useRef(new Map<string, { marker: L.Marker; kind: PinKind }>());
   const line = useRef<L.Polyline | null>(null);
+  /** One Leaflet line per kind, made of many separate stretches. */
+  const trailLines = useRef(new Map<Trail["kind"], L.Polyline>());
   /** The set of pins the view was last fitted to; `null` until the first fit. */
   const framed = useRef<string | null>(null);
   const pick = useRef(onPick);
@@ -104,6 +127,7 @@ export function MapView({
     framed.current = null;
     markers.current.clear();
     line.current = null;
+    trailLines.current.clear();
     // Leaflet measures its box once. Tell it whenever the layout gives the box a new size.
     // A notice already queued when the page is left must not reach a map that is gone.
     let gone = false;
@@ -139,6 +163,19 @@ export function MapView({
       line.current = L.polyline(corners, { className: lineClass, interactive: false }).addTo(target);
     }
 
+    for (const kind of TRAIL_KINDS) {
+      const stretches = (trails ?? [])
+        .filter((trail) => trail.kind === kind)
+        .map((trail) => trail.points.map((point) => [point.lat, point.lng] as L.LatLngTuple));
+      const drawn = trailLines.current.get(kind);
+      if (drawn) {
+        drawn.setLatLngs(stretches);
+      } else if (stretches.length > 0) {
+        const added = L.polyline(stretches, { className: `trail trail--${kind}`, interactive: false }).addTo(target);
+        trailLines.current.set(kind, added);
+      }
+    }
+
     // The pins: move the ones that stayed, add the new, drop the gone.
     const wanted = new Set(pins.map((pin) => pin.id));
     for (const [id, held] of markers.current) {
@@ -158,7 +195,7 @@ export function MapView({
           keyboard: false,
           interactive: false,
           // The rider rides on top of the places they visit.
-          zIndexOffset: pin.kind === "rider" ? 1000 : 0,
+          zIndexOffset: pin.kind === "rider" || pin.kind === "fetching" || pin.kind === "delivering" ? 1000 : 0,
         }).addTo(target);
         markers.current.set(pin.id, { marker, kind: pin.kind });
       }
@@ -167,13 +204,14 @@ export function MapView({
     // Reframe only when the set of pins changes, not every time the rider moves: a map
     // that recentres under a person's cursor is unusable. An empty map is framed by where
     // it was told to look, so it has a view from the start.
+    const anchors = pins.filter((pin) => !isCrowd(pin.kind));
     const shape =
-      pins.length > 0
-        ? pins.map((pin) => pin.id).join("|")
+      anchors.length > 0
+        ? anchors.map((pin) => pin.id).join("|")
         : `nothing@${fallbackCenter?.lat ?? ""},${fallbackCenter?.lng ?? ""}`;
     if (shape === framed.current) return;
     framed.current = shape;
-    const first = pins[0];
+    const first = anchors[0];
     const room: L.FitBoundsOptions = {
       paddingTopLeft: [coveredLeft + 56, 72],
       paddingBottomRight: [56, 56],
@@ -185,10 +223,10 @@ export function MapView({
       target.setView([centre.lat, centre.lng], fallbackCenter ? 14 : 2, STILL);
     } else {
       // One pin is framed like many: as bounds, so the covered part is respected too.
-      const bounds = L.latLngBounds(pins.map((pin) => [pin.at.lat, pin.at.lng] as L.LatLngTuple));
-      target.fitBounds(pins.length === 1 ? bounds.pad(0.002) : bounds, { ...room, maxZoom: pins.length === 1 ? 15 : 16 });
+      const bounds = L.latLngBounds(anchors.map((pin) => [pin.at.lat, pin.at.lng] as L.LatLngTuple));
+      target.fitBounds(anchors.length === 1 ? bounds.pad(0.002) : bounds, { ...room, maxZoom: anchors.length === 1 ? 15 : 16 });
     }
-  }, [pins, path, pathFollowsRoads, fallbackCenter, coveredLeft]);
+  }, [pins, path, trails, pathFollowsRoads, fallbackCenter, coveredLeft]);
 
   return (
     <div

@@ -2,11 +2,46 @@ import { useMutation, useQuery, useQueryClient, type UseQueryResult } from "@tan
 
 import { admin } from "../../api/endpoints";
 import { ApiError, describe } from "../../api/http";
-import type { SimulationRun } from "../../api/types";
+import type { SimulatedRider, SimulationRun } from "../../api/types";
 import { useAccount } from "../../session/SessionContext";
+import type { Pin, PinKind, Trail } from "../../ui/MapView";
 import { Button, Problem } from "../../ui/parts";
 
 const KEY = ["simulation"];
+
+const RIDER_PIN: Record<SimulatedRider["doing"], PinKind> = {
+  waiting: "waiting",
+  to_restaurant: "fetching",
+  to_customer: "delivering",
+};
+
+const LEGEND = [
+  { label: "Restaurant", colour: "var(--canvas)" },
+  { label: "Customer's door", colour: "var(--ink)" },
+  { label: "Fetching the food", colour: "var(--turmeric)" },
+  { label: "Delivering it", colour: "var(--lane)" },
+  { label: "Free rider", colour: "var(--ink-soft)" },
+];
+
+/** The simulated city as the map draws it: who is where, and where they are going. */
+export function cityOf(run: SimulationRun): { pins: Pin[]; trails: Trail[] } {
+  const pins: Pin[] = run.restaurants.map((at, index) => ({
+    id: `restaurant-${run.started_at}-${index}`,
+    at,
+    kind: "restaurant",
+    label: "Restaurant",
+  }));
+  const trails: Trail[] = [];
+  for (const { id, location, doing, ahead } of run.riders) {
+    pins.push({ id, at: location, kind: RIDER_PIN[doing], label: "Rider" });
+    const stop = ahead[ahead.length - 1];
+    if (!stop) continue;
+    const delivering = doing === "to_customer";
+    trails.push({ kind: delivering ? "delivering" : "fetching", points: [location, ...ahead] });
+    if (delivering) pins.push({ id: `door-${id}`, at: stop, kind: "home", label: "Customer" });
+  }
+  return { pins, trails };
+}
 
 /** The latest simulation, followed closely while it runs. */
 export function useSimulation() {
@@ -82,6 +117,16 @@ function Result({ run }: { run: SimulationRun }) {
           </div>
         )}
       </dl>
+      {run.status === "running" && (
+        <ul className="legend" aria-label="What the map shows">
+          {LEGEND.map(({ label, colour }) => (
+            <li key={label}>
+              <span className="legend__dot" style={{ background: colour }} />
+              {label}
+            </li>
+          ))}
+        </ul>
+      )}
       {run.status !== "running" && (
         <p role="status">
           {run.status === "passed"

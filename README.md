@@ -312,7 +312,7 @@ curl --request POST https://pannier-staging.up.railway.app/api/eval/actors \
 
 The simulator moves 100 riders around a city and places 200 orders over two minutes. It then checks the results, and exits with status 1 if an order had two riders, a rider was overloaded, or the service answered with a 5xx.
 
-You can run it from the [live app](https://pannier-staging.up.railway.app): sign in with the [admin login](#test-logins) and click **Run simulation**. The map shows the riders moving, and the report appears at the end.
+You can run it from the [live app](https://pannier-staging.up.railway.app): sign in with the [admin login](#test-logins) and click **Run simulation**. The map shows riders fetching food from the restaurants and taking it to customers, and the report appears at the end.
 
 To run it from the command line:
 
@@ -544,4 +544,4 @@ The running service also uses Claude, but only to work out what a support questi
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). The simulator's street map, [`src/simulator/roads.json`](src/simulator/roads.json), is © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) under the ODbL.

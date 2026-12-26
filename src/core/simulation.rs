@@ -8,16 +8,12 @@ use secrecy::ExposeSecret;
 
 use crate::{
     errors::{ApiError, AppResult},
-    simulator::{Args, Outcome, World, simulate},
+    simulator::{Args, Outcome, World, roads::CITY, simulate},
     state::AppState,
-    types::LatLng,
 };
 
-/// Mysuru: far outside the dispatch radius of the city the web app and the examples use, so
-/// simulated riders are never offered anybody else's orders.
-const CITY: LatLng = LatLng::new(12.2958, 76.6394);
 /// Followed orders ask the routing service for a new ETA on every move, which is billed.
-const STREAMS: usize = 10;
+const STREAMS: usize = 2;
 
 pub struct Run {
     pub world: Arc<World>,
@@ -57,6 +53,8 @@ pub fn start(state: &AppState) -> AppResult<Arc<Run>> {
     let secret = state.settings.payments.webhook_secret.expose_secret();
     let mut args = Args::defaults(&format!("http://127.0.0.1:{port}"), secret)
         .change_context(ApiError::Internal)?;
+    // Far outside the dispatch radius of the city the web app and the examples use, so
+    // simulated riders are never offered anybody else's orders.
     args.near = CITY;
     args.streams = STREAMS;
     let world = World::new(args)

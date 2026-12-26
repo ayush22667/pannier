@@ -17,7 +17,7 @@ use crate::{
     },
     db::orders,
     errors::{AppError, ErrorResponse},
-    simulator::percentile,
+    simulator::{SeenRider, percentile},
     state::AppState,
     types::{DelayReason, LatLng, OrderId, OrderStatus, Role},
 };
@@ -104,12 +104,6 @@ pub enum SimulationStatus {
 }
 
 #[derive(Serialize, ToSchema)]
-pub struct SimulatedRider {
-    id: String,
-    location: LatLng,
-}
-
-#[derive(Serialize, ToSchema)]
 pub struct SimulationRun {
     status: SimulationStatus,
     started_at: DateTime<Utc>,
@@ -128,8 +122,9 @@ pub struct SimulationRun {
     wait_p50_secs: Option<f64>,
     /// The same, for 95 of 100 orders.
     wait_p95_secs: Option<f64>,
-    /// Where each rider last reported being.
-    riders: Vec<SimulatedRider>,
+    riders: Vec<SeenRider>,
+    /// Where the restaurants are.
+    restaurants: Vec<LatLng>,
     /// The simulator's own report, or why it could not run. `null` while it runs.
     report: Option<String>,
 }
@@ -169,11 +164,8 @@ impl From<&Run> for SimulationRun {
             server_errors: progress.server_errors,
             wait_p50_secs: waits.map(|waits| percentile(waits, 50)),
             wait_p95_secs: waits.map(|waits| percentile(waits, 95)),
-            riders: progress
-                .riders
-                .into_iter()
-                .map(|(id, location)| SimulatedRider { id, location })
-                .collect(),
+            riders: progress.riders,
+            restaurants: run.world.kitchens.clone(),
             report,
         }
     }

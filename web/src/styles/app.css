@@ -1299,11 +1299,77 @@ a.row:hover {
   stroke-linejoin: round;
 }
 
-.pin--dot {
-  width: 14px;
-  height: 14px;
+.pin--crowd {
+  width: 26px;
+  height: 26px;
   border-width: 2px;
+}
+
+.pin--crowd svg {
+  width: 15px;
+  height: 15px;
+}
+
+.pin--waiting {
+  width: 12px;
+  height: 12px;
+  background: var(--ink-soft);
+}
+
+.pin--waiting svg {
+  display: none;
+}
+
+.pin--fetching {
+  background: var(--turmeric);
+}
+
+.pin--delivering {
   background: var(--lane);
+}
+
+.pin--home {
+  width: 20px;
+  height: 20px;
+  background: var(--ink);
+}
+
+.pin--home svg {
+  width: 12px;
+  height: 12px;
+}
+
+.trail {
+  stroke-width: 3;
+  stroke-opacity: 0.6;
+}
+
+.trail--fetching {
+  stroke: var(--turmeric);
+}
+
+.trail--delivering {
+  stroke: var(--lane);
+}
+
+.legend {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--gap-1) var(--gap-2);
+  font-size: var(--step--1);
+}
+
+.legend li {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-1);
+}
+
+.legend__dot {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
 }
 
 .pin--restaurant {
@@ -1333,6 +1399,11 @@ a.row:hover {
 */
 .leaflet-marker-icon {
   transition: transform 2.8s linear;
+}
+
+/* A crowd is updated every second, so it glides for one. */
+.leaflet-marker-icon:has(.pin--crowd) {
+  transition-duration: 1s;
 }
 
 .leaflet-zoom-anim .leaflet-marker-icon,

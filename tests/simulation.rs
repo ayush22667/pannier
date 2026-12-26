@@ -28,7 +28,7 @@ async fn an_admin_runs_one_simulation_at_a_time() {
     start(&admin).await.expect_error(409, "SIMULATION_RUNNING");
 
     // It really plays: orders are placed, taken and delivered through the API.
-    let patience = Instant::now() + Duration::from_secs(60);
+    let patience = Instant::now() + Duration::from_secs(120);
     loop {
         let run = app.get(PATH, &admin).await.expect(200)["run"].take();
         assert_eq!(run["status"], "running", "{run}");

@@ -4,7 +4,7 @@
 //! admin through the API.
 
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, HashMap, VecDeque},
     sync::{
         Arc, Mutex, MutexGuard, PoisonError,
         atomic::{AtomicBool, AtomicU64, Ordering},
@@ -15,17 +15,20 @@ use std::{
 use clap::Parser;
 use hmac::{Hmac, KeyInit, Mac};
 use reqwest::{Client, Method, StatusCode};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::{
     task::JoinSet,
     time::{MissedTickBehavior, interval, sleep, timeout},
 };
+use utoipa::ToSchema;
 use uuid::Uuid;
 
+use self::roads::Roads;
 use crate::types::{LatLng, OfferId, OrderId};
 
-const ARRIVED_M: f64 = 60.0;
+pub mod roads;
+
 const RESTAURANT_READY_AFTER: Duration = Duration::from_millis(300);
 const TRANSPORT_RETRIES: u32 = 3;
 const STREAM_TIMEOUT: Duration = Duration::from_secs(3600);
@@ -149,9 +152,34 @@ struct Ledger {
     unexpected: BTreeMap<String, u64>,
 }
 
+#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Doing {
+    Waiting,
+    ToRestaurant,
+    ToCustomer,
+}
+
+/// A rider as somebody watching the city would see them.
+#[derive(Clone, Serialize, ToSchema)]
+pub struct SeenRider {
+    pub id: String,
+    pub location: LatLng,
+    pub doing: Doing,
+    /// The way to the restaurant or door they are riding to, which is the last point. Empty
+    /// while they wait.
+    pub ahead: Vec<LatLng>,
+}
+
 /// One simulation.
 pub struct World {
     pub args: Args,
+    /// Where the restaurants are.
+    pub kitchens: Vec<LatLng>,
+    /// The streets, when the simulation plays where they are known. Elsewhere riders head
+    /// straight for their stops.
+    roads: Option<Roads>,
+    seen: Mutex<BTreeMap<String, SeenRider>>,
     http: Client,
     counters: Counters,
     ledger: Mutex<Ledger>,
@@ -174,8 +202,7 @@ pub struct Progress {
     pub server_errors: u64,
     /// Orders with two riders, riders over capacity, and disagreements with the service.
     pub violations: usize,
-    /// Each rider's id and the position they last reported.
-    pub riders: Vec<(String, LatLng)>,
+    pub riders: Vec<SeenRider>,
 }
 
 pub struct Outcome {
@@ -189,7 +216,13 @@ pub struct Outcome {
 
 impl World {
     pub fn new(args: Args) -> Result<Arc<Self>, BoxError> {
+        let roads = Roads::around(args.near)?;
         Ok(Arc::new(Self {
+            kitchens: (0..args.restaurants)
+                .map(|_| place(roads.as_ref(), args.near, RESTAURANT_SPREAD_M))
+                .collect(),
+            roads,
+            seen: Mutex::default(),
             http: Client::builder().timeout(Duration::from_secs(20)).build()?,
             counters: Counters::default(),
             ledger: Mutex::default(),
@@ -202,7 +235,6 @@ impl World {
     pub fn progress(&self) -> Progress {
         let read = |counter: &AtomicU64| counter.load(Ordering::Relaxed);
         let violations = self.ledger().violations.len();
-        let timings = self.timings();
         Progress {
             created: read(&self.counters.created),
             paid: read(&self.counters.paid),
@@ -211,12 +243,12 @@ impl World {
             delivered: read(&self.counters.delivered),
             server_errors: read(&self.counters.server_errors),
             violations,
-            riders: timings
-                .last_ping
-                .iter()
-                .map(|(id, (at, _))| (id.clone(), *at))
-                .collect(),
+            riders: self.seen().values().cloned().collect(),
         }
+    }
+
+    fn seen(&self) -> MutexGuard<'_, BTreeMap<String, SeenRider>> {
+        self.seen.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Makes riders and streams wind down.
@@ -349,21 +381,32 @@ impl World {
 
 /// How far from the centre customers live, at most.
 const CUSTOMER_SPREAD_M: f64 = 1_500.0;
+const RESTAURANT_SPREAD_M: f64 = 1_200.0;
+const RIDER_SPREAD_M: f64 = 1_000.0;
+/// How far riders without orders stroll, and how fast compared to a delivery.
+const STROLL_M: f64 = 300.0;
+const STROLL_PACE: f64 = 0.2;
 
-/// A customer's door: uniform over the disc around `near`.
-fn door(near: LatLng) -> LatLng {
-    let distance = CUSTOMER_SPREAD_M * rand::random::<f64>().sqrt();
+/// Uniform over the disc around `near`.
+fn scatter(near: LatLng, spread_m: f64) -> LatLng {
+    let distance = spread_m * rand::random::<f64>().sqrt();
     let (sin, cos) = (rand::random::<f64>() * std::f64::consts::TAU).sin_cos();
     near.offset_m(distance * cos, distance * sin)
 }
 
+/// Somewhere around `near`, beside a street if they are known.
+fn place(roads: Option<&Roads>, near: LatLng, spread_m: f64) -> LatLng {
+    let at = scatter(near, spread_m);
+    roads.map_or(at, |roads| roads.snap(at))
+}
+
 /// One order, from the customer's tap until the restaurant has it ready.
-async fn place_order(world: Arc<World>, customer: Actor, restaurant: Actor) {
+async fn place_order(world: Arc<World>, customer: Actor, door: LatLng, restaurant: Actor) {
     let key = Uuid::now_v7().to_string();
     let body = json!({
         "restaurant_id": restaurant.id,
         "items": [{"name": "Paneer Roll", "qty": rand::random_range(1..=3), "price": 120}],
-        "dropoff": door(world.args.near),
+        "dropoff": door,
     });
     let Some(reply) = world
         .call(
@@ -468,11 +511,82 @@ struct Job {
     picked_up: bool,
 }
 
+/// The way to one stop, and what happens there.
+struct Leg {
+    order: OrderId,
+    is_pickup: bool,
+    /// Every corner still ahead, ending at the stop. Empty once the rider is there.
+    ahead: VecDeque<LatLng>,
+}
+
+/// The stops for `jobs` as the service plans them: always the nearest one next, where a door
+/// becomes available once its food is picked up.
+fn plan(roads: Option<&Roads>, start: LatLng, jobs: &[Job]) -> VecDeque<Leg> {
+    let mut open: Vec<(OrderId, LatLng, Option<LatLng>)> = jobs
+        .iter()
+        .map(|job| {
+            if job.picked_up {
+                (job.order, job.dropoff, None)
+            } else {
+                (job.order, job.pickup, Some(job.dropoff))
+            }
+        })
+        .collect();
+    let mut legs = VecDeque::with_capacity(jobs.len() * 2);
+    let mut here = start;
+    while let Some(nearest) = (0..open.len()).min_by(|&a, &b| {
+        let away = |index: usize| {
+            open.get(index)
+                .map_or(f64::MAX, |stop| here.haversine_m(stop.1))
+        };
+        away(a).total_cmp(&away(b))
+    }) {
+        let (order, at, then) = open.swap_remove(nearest);
+        legs.push_back(Leg {
+            order,
+            is_pickup: then.is_some(),
+            ahead: way(roads, here, at),
+        });
+        here = at;
+        if let Some(door) = then {
+            open.push((order, door, None));
+        }
+    }
+    legs
+}
+
+fn way(roads: Option<&Roads>, from: LatLng, to: LatLng) -> VecDeque<LatLng> {
+    roads
+        .map_or_else(|| vec![to], |roads| roads.way(from, to))
+        .into()
+}
+
+/// Travels `metres` from `at`, turning at every corner and dropping the ones passed.
+fn advance(mut at: LatLng, ahead: &mut VecDeque<LatLng>, mut metres: f64) -> LatLng {
+    while let Some(&corner) = ahead.front() {
+        let left = at.haversine_m(corner);
+        if left > metres {
+            let share = metres / left;
+            return LatLng::new(
+                at.lat + (corner.lat - at.lat) * share,
+                at.lng + (corner.lng - at.lng) * share,
+            );
+        }
+        at = corner;
+        metres -= left;
+        ahead.pop_front();
+    }
+    at
+}
+
 struct Rider {
     world: Arc<World>,
     me: Actor,
     at: LatLng,
     jobs: Vec<Job>,
+    legs: VecDeque<Leg>,
+    /// Where a rider without orders is strolling.
+    stroll: VecDeque<LatLng>,
     /// Offers this rider decided to let lapse.
     ignored: Vec<OfferId>,
 }
@@ -500,9 +614,32 @@ impl Rider {
                     let elapsed = moved_at.elapsed().as_secs_f64();
                     moved_at = Instant::now();
                     self.ride(elapsed).await;
+                    self.show();
                 }
             }
         }
+    }
+
+    fn show(&self) {
+        let (doing, ahead) = match self.legs.front() {
+            None => (Doing::Waiting, Vec::new()),
+            Some(leg) => (
+                if leg.is_pickup {
+                    Doing::ToRestaurant
+                } else {
+                    Doing::ToCustomer
+                },
+                leg.ahead.iter().copied().collect(),
+            ),
+        };
+        let id = self.me.id.clone();
+        let rider = SeenRider {
+            id: id.clone(),
+            location: self.at,
+            doing,
+            ahead,
+        };
+        self.world.seen().insert(id, rider);
     }
 
     async fn ping(&self) {
@@ -572,54 +709,54 @@ impl Rider {
             picked_up: false,
         });
 
-        let mut ledger = self.world.ledger();
-        let riders = ledger.riders_of.entry(offer.order_id).or_default();
-        riders.push(self.me.id.clone());
-        if riders.len() > 1 {
-            let problem = format!("order {} accepted by {riders:?}", offer.order_id);
-            ledger.violations.push(problem);
+        {
+            let mut ledger = self.world.ledger();
+            let riders = ledger.riders_of.entry(offer.order_id).or_default();
+            riders.push(self.me.id.clone());
+            if riders.len() > 1 {
+                let problem = format!("order {} accepted by {riders:?}", offer.order_id);
+                ledger.violations.push(problem);
+            }
+            if self.jobs.len() > self.world.args.capacity {
+                let problem = format!("rider {} carries {} orders", self.me.id, self.jobs.len());
+                ledger.violations.push(problem);
+            }
         }
-        if self.jobs.len() > self.world.args.capacity {
-            let problem = format!("rider {} carries {} orders", self.me.id, self.jobs.len());
-            ledger.violations.push(problem);
-        }
+        self.legs = plan(self.world.roads.as_ref(), self.at, &self.jobs);
+        self.stroll.clear();
     }
 
-    /// Moves toward the oldest job's next stop, or wanders.
+    /// Moves along the way to the next stop, or strolls.
     async fn ride(&mut self, elapsed: f64) {
         let reach = self.world.args.speed_mps * elapsed;
-        let Some(job) = self.jobs.first_mut() else {
-            let wander = || rand::random_range(-1.0..=1.0) * reach * 0.2;
-            self.at = self.at.offset_m(wander(), wander());
+        let Some(leg) = self.legs.front_mut() else {
+            if self.stroll.is_empty() {
+                let roads = self.world.roads.as_ref();
+                let to = place(roads, self.at, STROLL_M);
+                self.stroll = way(roads, self.at, to);
+            }
+            self.at = advance(self.at, &mut self.stroll, reach * STROLL_PACE);
             return;
         };
-        let target = if job.picked_up {
-            job.dropoff
-        } else {
-            job.pickup
-        };
-        let left = self.at.haversine_m(target);
-        let progress = if left <= reach { 1.0 } else { reach / left };
-        self.at = LatLng::new(
-            self.at.lat + (target.lat - self.at.lat) * progress,
-            self.at.lng + (target.lng - self.at.lng) * progress,
-        );
-        if self.at.haversine_m(target) > ARRIVED_M {
+        self.at = advance(self.at, &mut leg.ahead, reach);
+        if !leg.ahead.is_empty() {
             return;
         }
-        let (order, status) = if job.picked_up {
-            (job.order, "DELIVERED")
-        } else {
-            (job.order, "PICKED_UP")
-        };
+        let (order, is_pickup) = (leg.order, leg.is_pickup);
+        let status = if is_pickup { "PICKED_UP" } else { "DELIVERED" };
+        // Reports being at the stop, from where the next stretch was already routed.
+        self.ping().await;
         if !self.world.set_status(order, &self.me.token, status).await {
             return;
         }
-        if job.picked_up {
-            self.jobs.remove(0);
-            bump(&self.world.counters.delivered);
+        self.legs.pop_front();
+        if is_pickup {
+            for job in self.jobs.iter_mut().filter(|job| job.order == order) {
+                job.picked_up = true;
+            }
         } else {
-            job.picked_up = true;
+            self.jobs.retain(|job| job.order != order);
+            bump(&self.world.counters.delivered);
         }
     }
 }
@@ -736,30 +873,39 @@ fn conclude(world: &World, waits: Vec<f64>) -> Outcome {
 /// Plays the whole simulation. Dropping the future stops it, once [`World::stop`] was called.
 pub async fn simulate(world: Arc<World>) -> Result<Outcome, BoxError> {
     let args = &world.args;
-    let actors: Actors = world
-        .http
-        .post(format!("{}/api/eval/actors", args.base_url))
-        .json(&json!({
-            "riders": args.riders, "restaurants": args.restaurants, "customers": args.customers,
-            "near": args.near, "rider_capacity": args.capacity,
-        }))
-        .send()
-        .await?
-        .error_for_status()?
-        .json()
-        .await?;
+    let hire = async |riders: usize, restaurants: usize, customers: usize, near: LatLng| {
+        world
+            .http
+            .post(format!("{}/api/eval/actors", args.base_url))
+            .json(&json!({
+                "riders": riders, "restaurants": restaurants, "customers": customers,
+                "near": near, "rider_capacity": args.capacity,
+            }))
+            .send()
+            .await?
+            .error_for_status()?
+            .json::<Actors>()
+            .await
+    };
+    let mut actors = hire(args.riders, 0, args.customers, args.near).await?;
+    // A restaurant is created exactly at the point asked about, so each gets its own request.
+    for &kitchen in &world.kitchens {
+        let created = hire(0, 1, 0, kitchen).await?;
+        actors.restaurants.extend(created.restaurants);
+    }
     if actors.customers.is_empty() || actors.restaurants.is_empty() {
         return Err("need at least one customer and one restaurant".into());
     }
 
     let mut riders = JoinSet::new();
     for me in actors.riders {
-        let nearby = || rand::random_range(-800.0..=800.0);
         let rider = Rider {
             world: Arc::clone(&world),
-            at: args.near.offset_m(nearby(), nearby()),
+            at: place(world.roads.as_ref(), args.near, RIDER_SPREAD_M),
             me,
             jobs: Vec::new(),
+            legs: VecDeque::new(),
+            stroll: VecDeque::new(),
             ignored: Vec::new(),
         };
         riders.spawn(rider.work());
@@ -769,13 +915,23 @@ pub async fn simulate(world: Arc<World>) -> Result<Outcome, BoxError> {
     let orders = u32::try_from(args.orders)?.max(1);
     let mut next_order =
         interval((Duration::from_secs(args.duration_secs) / orders).max(Duration::from_millis(1)));
-    let customers = actors.customers.iter().cycle();
+    let homes: Vec<(Actor, LatLng)> = actors
+        .customers
+        .into_iter()
+        .map(|customer| {
+            (
+                customer,
+                place(world.roads.as_ref(), args.near, CUSTOMER_SPREAD_M),
+            )
+        })
+        .collect();
     let restaurants = actors.restaurants.iter().cycle();
-    for (customer, restaurant) in customers.zip(restaurants).take(args.orders) {
+    for ((customer, door), restaurant) in homes.iter().cycle().zip(restaurants).take(args.orders) {
         next_order.tick().await;
         placing.spawn(place_order(
             Arc::clone(&world),
             customer.clone(),
+            *door,
             restaurant.clone(),
         ));
     }
@@ -791,4 +947,21 @@ pub async fn simulate(world: Arc<World>) -> Result<Outcome, BoxError> {
 
     let waits = audit(&world).await;
     Ok(conclude(&world, waits))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_rider_turns_at_corners_and_stops_at_the_stop() {
+        let start = LatLng::new(12.0, 77.0);
+        let (corner, stop) = (start.offset_m(100.0, 0.0), start.offset_m(100.0, 100.0));
+        let mut ahead = VecDeque::from([corner, stop]);
+        let at = advance(start, &mut ahead, 150.0);
+        assert!(at.haversine_m(start.offset_m(100.0, 50.0)) < 1.0, "{at:?}");
+        assert_eq!(ahead, [stop], "the corner behind the rider is dropped");
+        assert_eq!(advance(at, &mut ahead, 1e6), stop);
+        assert!(ahead.is_empty());
+    }
 }

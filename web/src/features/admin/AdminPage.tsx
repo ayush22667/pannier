@@ -6,10 +6,10 @@ import { describe } from "../../api/http";
 import type { LatLng } from "../../api/types";
 import { duration, shortId, STATUS_LABEL } from "../../lib/format";
 import { useAccount } from "../../session/SessionContext";
-import { MapView, type Pin } from "../../ui/MapView";
+import { MapView, type Pin, type Trail } from "../../ui/MapView";
 import { Empty, Field, Problem } from "../../ui/parts";
 import { useCoveredLeft } from "../../ui/useCoveredLeft";
-import { SimulationPanel, useSimulation } from "./Simulation";
+import { cityOf, SimulationPanel, useSimulation } from "./Simulation";
 
 /** Where the map looks until an area is picked. */
 const START = { lat: 12.9716, lng: 77.5946 };
@@ -51,13 +51,9 @@ export function AdminPage() {
   const reasons = Object.entries(delays.data?.by_reason ?? {}).sort((a, b) => b[1] - a[1]);
   const delivered = reasons.reduce((sum, [, count]) => sum + count, 0);
   // The simulation has a city of its own, so the map shows one or the other.
-  const pins = useMemo<Pin[]>(() => {
-    if (run?.status === "running") {
-      return run.riders
-        .map((rider) => ({ id: rider.id, at: rider.location, kind: "dot" as const, label: "Simulated rider" }))
-        .sort((a, b) => a.id.localeCompare(b.id));
-    }
-    return probe ? [{ id: "probe", at: probe, kind: "point", label: "Measured here" }] : [];
+  const { pins, trails } = useMemo<{ pins: Pin[]; trails: Trail[] }>(() => {
+    if (run?.status === "running") return cityOf(run);
+    return { pins: probe ? [{ id: "probe", at: probe, kind: "point", label: "Measured here" }] : [], trails: [] };
   }, [run, probe]);
 
   return (
@@ -129,7 +125,7 @@ export function AdminPage() {
           )}
         </section>
       </div>
-      <MapView className="split__map" pins={pins} onPick={setProbe} fallbackCenter={START} coveredLeft={coveredLeft} />
+      <MapView className="split__map" pins={pins} trails={trails} onPick={setProbe} fallbackCenter={START} coveredLeft={coveredLeft} />
     </div>
   );
 }
