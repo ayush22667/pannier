@@ -32,15 +32,61 @@ It's one Rust binary (axum, Diesel, fred) and needs Postgres and Redis.
 
 ## Quick start
 
-You'll need Docker, plus `curl`, `jq` and `openssl` for the walkthrough.
+Pick one of the two setups. Either way, the API ends up on <http://localhost:8080> and the interactive docs at <http://localhost:8080/docs>. The first build takes a few minutes.
+
+### With Docker
 
 ```sh
 docker compose up -d --build
 ```
 
-The first build takes a few minutes. After that the API is on <http://localhost:8080> and the interactive docs are at <http://localhost:8080/docs>.
+This starts Postgres, Redis and the service.
+
+### Without Docker
+
+You need [Rust](https://rustup.rs) 1.94.1 or newer, Postgres 14 or newer, and Redis 6.2 or newer.
+
+1. Install and start Postgres and Redis.
+
+   On macOS:
+
+   ```sh
+   brew install postgresql@17 redis
+   brew services start postgresql@17
+   brew services start redis
+   export PATH="$(brew --prefix postgresql@17)/bin:$PATH"
+   ```
+
+   On Ubuntu or Debian:
+
+   ```sh
+   sudo apt install build-essential postgresql redis-server
+   ```
+
+2. Create the database. On Ubuntu or Debian, use `sudo -u postgres psql` in place of `psql postgres`.
+
+   ```sh
+   psql postgres -c "CREATE ROLE pannier LOGIN CREATEDB PASSWORD 'pannier'"
+   psql postgres -c "CREATE DATABASE pannier OWNER pannier"
+   ```
+
+3. Load the settings, and point them at the default ports:
+
+   ```sh
+   set -a; . ./.env.example; set +a
+   export PANNIER__DATABASE__URL=postgres://pannier:pannier@localhost:5432/pannier
+   export PANNIER__REDIS__URL=redis://localhost:6379
+   ```
+
+4. Run the service, which creates its own tables:
+
+   ```sh
+   cargo run --release
+   ```
 
 ### Deliver your first order
+
+Open another terminal. You'll need `curl`, `jq` and `openssl`.
 
 Create a rider, a restaurant and a customer with the test hook, which returns a token for each:
 
@@ -288,22 +334,15 @@ Build the `Dockerfile`, point it at a Postgres and a Redis, and set the required
 
 ## Development
 
-Run Postgres and Redis in Docker, and the service with Cargo (Rust 1.94.1 or newer):
-
-```sh
-docker compose stop app                   # frees port 8080 after the quick start
-docker compose up -d postgres redis       # Postgres on 5433, Redis on 6380
-set -a; . ./.env.example; set +a
-cargo run --release
-```
-
-The tests need both databases running, since most of them start a real copy of the service:
+The tests need Postgres and Redis running, since most of them start a real copy of the service. With the ones from Docker Compose:
 
 ```sh
 export DATABASE_URL=postgres://pannier:pannier@localhost:5433/pannier
 export TEST_REDIS_URL=redis://localhost:6380
 cargo test
 ```
+
+Without Docker, use ports 5432 and 6379 instead.
 
 CI also runs `cargo fmt --check` and `cargo clippy --all-targets --locked -- -D warnings`.
 
