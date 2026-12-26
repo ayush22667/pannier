@@ -4,6 +4,8 @@ WORKDIR /web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci
 COPY web ./
+# Optional, and readable by every visitor: test secrets only. See web/.env.example.
+ARG VITE_WEBHOOK_SECRET
 RUN npm run build
 
 FROM rust:1-slim-trixie AS build

@@ -503,7 +503,7 @@ That deployment is set up for testing:
 
 To deploy it anywhere else, build the `Dockerfile`, point it at a Postgres and a Redis, and set the required variables from the table above. The health check is `/health/ready`.
 
-The web app's own setting is read when the image is built, not when it runs. An image built without `web/.env` still works; its "Send the payment webhook" button just asks for the secret the first time.
+To make the "Send the payment webhook" button work in one click, pass the test secret as the build argument `VITE_WEBHOOK_SECRET`. Without it, the button asks for the secret the first time. The value ends up in the page's code, so never use a real provider's secret.
 
 ## Development
 
