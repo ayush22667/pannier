@@ -28,7 +28,7 @@ It's one Rust binary (axum, Diesel, fred) and needs Postgres and Redis.
 | Batching, surge-aware assignment, rate limiting | done |
 | Road-based ETAs | done; needs a Mapbox token, otherwise straight lines |
 | Menu, refunds, declining an offer | not built |
-| Frontend | not built |
+| Web app for customers, restaurants, riders and admins | done, see [web app](#web-app) |
 
 ## Quick start
 
@@ -256,6 +256,32 @@ data: {"type":"status","status":"PICKED_UP", …}
 data: {"type":"status","status":"DELIVERED", …}
 ```
 
+## Web app
+
+There's a web app in [`web/`](web) for all four roles. With Docker it's already running: open <http://localhost:8080>.
+
+The quickest way in is **Set up test city** on the first page. It creates a customer, two restaurants and three riders, and signs you in as the customer:
+
+1. Pick a restaurant, add dishes from its menu and place the order. Your door is already on the map; click the map to move it.
+2. Pay. An order is paid only when the payment provider's signed webhook arrives, and until then the page says it's waiting for payment. To play the provider, click **Send the payment webhook** there. It signs with the secret in `web/.env` (copy [`web/.env.example`](web/.env.example) before building the app); without one it asks for the secret the first time. Sending it by hand works too, as in [step 4 of the API walkthrough](#4-pay-for-it).
+3. Watch. An autopilot plays the restaurant and the riders: the food is ready after a few seconds, the nearest rider takes it, and the map, the route and the arrival time follow the ride to your door. It takes about two minutes.
+
+To play a part yourself, turn **Autopilot** off in the top bar and pick the restaurant or a rider from the list next to it. One tab per account lets you see both sides at once.
+
+The line on the map follows the streets when the service has a Mapbox token (`PANNIER__ROUTING__MAPBOX_TOKEN`), and the riders ride along it. Without one the line is dotted and only joins the stops.
+
+The menu is the app's own sample: the service has no menus, and an order carries its dishes and prices.
+
+Without Docker, build it once and tell the service where it is:
+
+```sh
+(cd web && npm ci && npm run build)
+export PANNIER__SERVER__STATIC_DIR=$PWD/web/dist
+cargo run --release
+```
+
+To work on the app itself, run `npm run dev` in `web/`. It serves the app on port 5173 with live reload and passes API calls on to the service on port 8080.
+
 ## Test logins
 
 With the values in `.env.example`, the service creates one admin when it starts:
@@ -306,9 +332,12 @@ The full reference is served at `/docs`, and the OpenAPI document at `/openapi.j
 | `POST /api/auth/register`, `POST /api/auth/login` | anyone | returns `{user, token}` |
 | `GET /api/auth/me` | any user | own account |
 | `POST /api/orders` | customer | places an order |
+| `GET /api/orders` | any user | own orders, unfinished first, at most 30 |
+| `GET /api/restaurants?lat=&lng=` | any user | the 50 restaurants nearest to a place |
 | `GET /api/orders/{id}` | parties to the order | order with a fresh ETA |
 | `POST /api/orders/{id}/status` | restaurant, rider, customer | `{"status": "READY"}` |
 | `GET /api/orders/{id}/track` | parties to the order | live event stream |
+| `GET /api/orders/{id}/route` | parties to the order | the line still to be driven, for drawing on a map |
 | `POST /api/riders/{id}/location` | that rider | `{"lat", "lng"}` |
 | `GET /api/riders/{id}` | that rider | presence, load, route |
 | `GET /api/riders/{id}/offers` | that rider | open offers |
@@ -436,10 +465,11 @@ Every setting and its default is in [`config/default.toml`](config/default.toml)
 | `PANNIER__EVAL__ENABLED` | no | `true` gives test accounts to anyone; keep it off in production |
 | `PANNIER__AUTH__ADMIN_EMAIL`, `PANNIER__AUTH__ADMIN_PASSWORD` | no | creates an admin at startup |
 | `PANNIER__LLM__API_KEY`, `PANNIER__LLM__MODEL` | no | an Anthropic key and a Claude model such as `claude-haiku-5-5` |
-| `PANNIER__ROUTING__MAPBOX_TOKEN` | no | ETAs along real roads with traffic, instead of straight lines |
+| `PANNIER__ROUTING__MAPBOX_TOKEN` | no | ETAs and map lines along real roads with traffic, instead of straight lines |
 | `PANNIER__PAYMENTS__AUTO_ACCEPT` | no | `false` makes restaurants accept paid orders by hand |
 | `PANNIER__SERVER__ROLE` | no | `all`, `api` or `worker` |
 | `PANNIER__SERVER__CLIENT_IP_HEADER` | no | header your proxy overwrites with the client's IP |
+| `PANNIER__SERVER__STATIC_DIR` | no | folder with the built web app, served at `/`; the Docker image sets it |
 | `PANNIER__LOG__FORMAT` | no | `pretty` or `json`; `RUST_LOG` sets the level |
 
 ## Deployment
@@ -458,7 +488,7 @@ cargo test
 
 Without Docker, use ports 5432 and 6379 instead.
 
-CI also runs `cargo fmt --check` and `cargo clippy --all-targets --locked -- -D warnings`.
+CI also runs `cargo fmt --check` and `cargo clippy --all-targets --locked -- -D warnings`, and type-checks and builds the web app.
 
 
 ## AI usage log

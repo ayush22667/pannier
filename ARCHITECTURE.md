@@ -59,6 +59,21 @@ Calls go downwards: `routes/` and `workers/` call `core/`, which calls `db/` and
 | `settings.rs` | configuration |
 | `bin/simulator.rs` | the load generator, which only uses the public API |
 
+The web app is a separate program in `web/` (React and TypeScript). Like the simulator, it only uses the public API, and the service's one concession to it is `routes/web.rs`, which serves its built files.
+
+| Where in `web/src/` | What's there |
+|---|---|
+| `api/` | the only code that talks HTTP: `http.ts` sends requests and turns failures into `ApiError`, `endpoints.ts` has one function per API call, `types.ts` mirrors the JSON |
+| `session/` | who this tab is acting as. Accounts are shared between tabs, the active one is per tab |
+| `realtime/` | `useOrderTracking`, the one place that opens a tracking stream |
+| `features/` | one folder per role (`customer`, `restaurant`, `rider`, `admin`), plus `auth` and `support` |
+| `ui/` | pieces every role uses: the frame, the map, buttons and form fields |
+| `demo/` | the autopilot, which plays a test city's restaurants and riders through the same API calls a kitchen screen or a rider's phone would make |
+| `lib/` | pure helpers: formatting, distances, webhook signing |
+| `styles/` | `tokens.css` holds every colour, size and font; `app.css` uses them |
+
+Imports go one way there too: `features/` uses `api/`, `session/`, `realtime/`, `ui/` and `lib/`, and none of those reach back into a feature. Pages never build a URL or read a token from storage themselves.
+
 Some rules hold everywhere, and new code should keep to them:
 
 - Request handlers never dispatch. They only mark an order as due.

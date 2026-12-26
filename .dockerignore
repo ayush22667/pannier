@@ -5,3 +5,5 @@ target
 .github
 tests
 *.md
+web/node_modules
+web/dist
