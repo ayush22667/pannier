@@ -1,8 +1,10 @@
 # Pannier
 
-Backend for a food delivery service: it takes orders, finds a rider for each one, and shows customers where their food is.
+A food delivery service: it takes orders, finds a rider for each one, and shows customers where their food is. This repo has the backend and a web app that runs on it.
 
-[Quick start](#quick-start) | [Try out the API](#try-out-the-api) | [Test logins](#test-logins) | [Feature status](#feature-status) | [API](#api) | [Configuration](#configuration) | [AI usage](#ai-usage-log) | [Architecture](ARCHITECTURE.md)
+**Running live at <https://pannier-production.up.railway.app>**, with the API docs at [`/docs`](https://pannier-production.up.railway.app/docs).
+
+[Quick start](#quick-start) | [Try out the API](#try-out-the-api) | [Web app](#web-app) | [Test logins](#test-logins) | [Feature status](#feature-status) | [API](#api) | [Configuration](#configuration) | [Deployment](#deployment) | [AI usage](#ai-usage-log) | [Architecture](ARCHITECTURE.md)
 
 ![License: MIT](https://img.shields.io/badge/license-MIT-informational)
 ![Rust 1.94.1+](https://img.shields.io/badge/rust-1.94.1%2B-orange)
@@ -11,7 +13,7 @@ When a restaurant marks an order ready, a background worker offers it to the nea
 
 An order never ends up with two riders, and a rider is never given more than they can carry, even with many workers dispatching at once. [ARCHITECTURE.md](ARCHITECTURE.md) explains how.
 
-It's one Rust binary (axum, Diesel, fred) and needs Postgres and Redis.
+It's one Rust binary (axum, Diesel, fred) that needs Postgres and Redis. The same binary serves the web app (React and TypeScript, in [`web/`](web)), so one address has both.
 
 ## Feature status
 
@@ -26,9 +28,9 @@ It's one Rust binary (axum, Diesel, fred) and needs Postgres and Redis.
 | AI support and delay reasons | done; needs an Anthropic key, otherwise it matches keywords |
 | Dispatch race tests and simulator | done |
 | Batching, surge-aware assignment, rate limiting | done |
-| Road-based ETAs | done; needs a Mapbox token, otherwise straight lines |
-| Menu, refunds, declining an offer | not built |
+| Road-based ETAs and map lines | done; needs a Mapbox token, otherwise straight lines |
 | Web app for customers, restaurants, riders and admins | done, see [web app](#web-app) |
+| Restaurant-managed menus, refunds, declining an offer | not built |
 
 ## Quick start
 
@@ -88,12 +90,16 @@ You need [Rust](https://rustup.rs) 1.94.1 or newer, Postgres 14 or newer, and Re
 
 These steps take one order from checkout to the door. Replace the values in `<ANGLE_BRACKETS>` with the ones you get back. Responses are shortened.
 
+The commands call the live deployment, at `https://pannier-production.up.railway.app`. To run them against a service on your own machine, replace that address with `http://localhost:8080`.
+
+An email address can be registered once, so on the live deployment use addresses of your own in step 1.
+
 ### 1. Create the accounts
 
 Register a customer:
 
 ```sh
-curl --request POST http://localhost:8080/api/auth/register \
+curl --request POST https://pannier-production.up.railway.app/api/auth/register \
   --header 'Content-Type: application/json' \
   --data '{
     "email": "customer@example.com",
@@ -113,7 +119,7 @@ curl --request POST http://localhost:8080/api/auth/register \
 Use the `token` for that user's requests. A restaurant also needs a location:
 
 ```sh
-curl --request POST http://localhost:8080/api/auth/register \
+curl --request POST https://pannier-production.up.railway.app/api/auth/register \
   --header 'Content-Type: application/json' \
   --data '{
     "email": "restaurant@example.com",
@@ -127,7 +133,7 @@ curl --request POST http://localhost:8080/api/auth/register \
 And a rider needs a capacity, which is how many orders they can carry at once:
 
 ```sh
-curl --request POST http://localhost:8080/api/auth/register \
+curl --request POST https://pannier-production.up.railway.app/api/auth/register \
   --header 'Content-Type: application/json' \
   --data '{
     "email": "rider@example.com",
@@ -143,7 +149,7 @@ curl --request POST http://localhost:8080/api/auth/register \
 A real rider app sends this every 5 seconds, and a rider who is silent for 60 seconds goes offline. Send it again if you pause between steps, until the food is picked up.
 
 ```sh
-curl --request POST http://localhost:8080/api/riders/<RIDER_ID>/location \
+curl --request POST https://pannier-production.up.railway.app/api/riders/<RIDER_ID>/location \
   --header 'Authorization: Bearer <RIDER_TOKEN>' \
   --header 'Content-Type: application/json' \
   --data '{ "lat": 12.9730, "lng": 77.5950 }'
@@ -152,7 +158,7 @@ curl --request POST http://localhost:8080/api/riders/<RIDER_ID>/location \
 ### 3. Place an order
 
 ```sh
-curl --request POST http://localhost:8080/api/orders \
+curl --request POST https://pannier-production.up.railway.app/api/orders \
   --header 'Authorization: Bearer <CUSTOMER_TOKEN>' \
   --header 'Idempotency-Key: first-order' \
   --header 'Content-Type: application/json' \
@@ -176,20 +182,20 @@ curl --request POST http://localhost:8080/api/orders \
 To watch it live, open the tracking stream in a second terminal:
 
 ```sh
-curl --no-buffer http://localhost:8080/api/orders/<ORDER_ID>/track \
+curl --no-buffer https://pannier-production.up.railway.app/api/orders/<ORDER_ID>/track \
   --header 'Authorization: Bearer <CUSTOMER_TOKEN>'
 ```
 
 ### 4. Pay for it
 
-In production the payment provider sends this webhook. Locally you sign it yourself, with the secret from `.env.example`:
+In production the payment provider sends this webhook. Here you sign it yourself, with the test secret. Each event needs its own `id`, so this one uses the order's:
 
 ```sh
-BODY='{"id":"evt_1","type":"payment.succeeded","data":{"order_id":"<ORDER_ID>","amount":240}}'
+BODY='{"id":"evt_<ORDER_ID>","type":"payment.succeeded","data":{"order_id":"<ORDER_ID>","amount":240}}'
 TIMESTAMP=$(date +%s)
 SIGNATURE=$(printf '%s.%s' "$TIMESTAMP" "$BODY" | openssl dgst -sha256 -hmac 'whsec_aiopen_r2_test' -hex | awk '{print $NF}')
 
-curl --request POST http://localhost:8080/api/payments/webhook \
+curl --request POST https://pannier-production.up.railway.app/api/payments/webhook \
   --header "X-Signature: t=$TIMESTAMP,v1=$SIGNATURE" \
   --data-raw "$BODY"
 ```
@@ -203,7 +209,7 @@ The order is now `ACCEPTED`.
 ### 5. Mark the food ready
 
 ```sh
-curl --request POST http://localhost:8080/api/orders/<ORDER_ID>/status \
+curl --request POST https://pannier-production.up.railway.app/api/orders/<ORDER_ID>/status \
   --header 'Authorization: Bearer <RESTAURANT_TOKEN>' \
   --header 'Content-Type: application/json' \
   --data '{ "status": "READY" }'
@@ -216,7 +222,7 @@ This queues the order for dispatch.
 The rider is offered the order within a second or so:
 
 ```sh
-curl http://localhost:8080/api/riders/<RIDER_ID>/offers \
+curl https://pannier-production.up.railway.app/api/riders/<RIDER_ID>/offers \
   --header 'Authorization: Bearer <RIDER_TOKEN>'
 ```
 
@@ -231,7 +237,7 @@ curl http://localhost:8080/api/riders/<RIDER_ID>/offers \
 They have 30 seconds to accept it:
 
 ```sh
-curl --request POST http://localhost:8080/api/riders/<RIDER_ID>/offers/<OFFER_ID>/accept \
+curl --request POST https://pannier-production.up.railway.app/api/riders/<RIDER_ID>/offers/<OFFER_ID>/accept \
   --header 'Authorization: Bearer <RIDER_TOKEN>'
 ```
 
@@ -240,7 +246,7 @@ curl --request POST http://localhost:8080/api/riders/<RIDER_ID>/offers/<OFFER_ID
 Set `PICKED_UP`, and then send the same request with `DELIVERED`:
 
 ```sh
-curl --request POST http://localhost:8080/api/orders/<ORDER_ID>/status \
+curl --request POST https://pannier-production.up.railway.app/api/orders/<ORDER_ID>/status \
   --header 'Authorization: Bearer <RIDER_TOKEN>' \
   --header 'Content-Type: application/json' \
   --data '{ "status": "PICKED_UP" }'
@@ -290,10 +296,10 @@ With the values in `.env.example`, the service creates one admin when it starts:
 |---|---|---|
 | admin | `admin@example.com` | `admin-dev-password` |
 
-Log in with `POST /api/auth/login`. Register customers, restaurants and riders as shown above. To create many at once for a test, use `POST /api/eval/actors`, which returns a token for each:
+Log in with `POST /api/auth/login`. The live deployment has a different admin password. Register customers, restaurants and riders as shown above. To create many at once for a test, use `POST /api/eval/actors`, which returns a token for each:
 
 ```sh
-curl --request POST http://localhost:8080/api/eval/actors \
+curl --request POST https://pannier-production.up.railway.app/api/eval/actors \
   --header 'Content-Type: application/json' \
   --data '{
     "riders": 5, "restaurants": 1, "customers": 2,
@@ -442,7 +448,7 @@ A replayed event is never applied twice. Some providers keep retrying until they
 ### Support
 
 ```sh
-curl --request POST http://localhost:8080/api/support/ask \
+curl --request POST https://pannier-production.up.railway.app/api/support/ask \
   --header 'Authorization: Bearer <CUSTOMER_TOKEN>' \
   --header 'Content-Type: application/json' \
   --data '{ "question": "Why is my order late?" }'
@@ -474,7 +480,20 @@ Every setting and its default is in [`config/default.toml`](config/default.toml)
 
 ## Deployment
 
-Build the `Dockerfile`, point it at a Postgres and a Redis, and set the required variables from the table above. The health check is `/health/ready`.
+The live copy runs on [Railway](https://railway.com) as three services: this app, Postgres and Redis. Railway builds the `Dockerfile` from the `main` branch, so a push to `main` is a deploy. The image holds the service and the built web app, and the service runs its database migrations when it starts.
+
+That deployment is set up for testing:
+
+| Setting | On the live deployment |
+|---|---|
+| `PANNIER__EVAL__ENABLED` | `true`, so `POST /api/eval/actors` hands out test accounts |
+| `PANNIER__PAYMENTS__WEBHOOK_SECRET` | `whsec_aiopen_r2_test`, the test secret webhooks are signed with |
+| `PANNIER__LLM__API_KEY`, `PANNIER__LLM__MODEL` | set, so Claude reads support questions |
+| `PANNIER__ROUTING__MAPBOX_TOKEN` | set, so ETAs and map lines follow roads |
+
+To deploy it anywhere else, build the `Dockerfile`, point it at a Postgres and a Redis, and set the required variables from the table above. The health check is `/health/ready`.
+
+The web app's own setting is read when the image is built, not when it runs. An image built without `web/.env` still works; its "Send the payment webhook" button just asks for the secret the first time.
 
 ## Development
 
@@ -489,7 +508,6 @@ cargo test
 Without Docker, use ports 5432 and 6379 instead.
 
 CI also runs `cargo fmt --check` and `cargo clippy --all-targets --locked -- -D warnings`, and type-checks and builds the web app.
-
 
 ## AI usage log
 
