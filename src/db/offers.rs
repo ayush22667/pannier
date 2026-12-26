@@ -9,7 +9,7 @@ use super::{
 };
 use crate::{
     errors::{AppResult, DbResultExt},
-    types::{LatLng, Money, OfferId, OfferStatus, OrderId, RiderId, UserId},
+    types::{LatLng, Money, OfferId, OfferStatus, OrderId, RestaurantId, RiderId},
 };
 
 #[derive(Debug, Queryable, Selectable)]
@@ -246,7 +246,7 @@ pub struct OpenOffer {
     pub order_id: OrderId,
     pub expires_at: DateTime<Utc>,
     pub distance_m: i32,
-    pub restaurant_id: UserId,
+    pub restaurant_id: RestaurantId,
     pub total: Money,
     pickup: (f64, f64),
     dropoff: (f64, f64),

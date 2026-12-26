@@ -400,7 +400,7 @@ pub fn point(value: &Value) -> (f64, f64) {
 impl TestApp {
     /// Where a restaurant hands out its orders.
     pub async fn kitchen(&self, restaurant: &Actor) -> (f64, f64) {
-        let id: pannier::types::UserId = restaurant.id.parse().unwrap();
+        let id: pannier::types::RestaurantId = restaurant.id.parse().unwrap();
         schema::restaurants::table
             .find(id)
             .select((schema::restaurants::lat, schema::restaurants::lng))
@@ -488,7 +488,7 @@ impl TestApp {
     }
 
     pub fn admin_token(&self) -> String {
-        use pannier::types::{Role, UserId};
-        self.state.jwt.issue(UserId::new(), Role::Admin).unwrap()
+        use pannier::types::{AccountId, Role};
+        self.state.jwt.issue(AccountId::new(), Role::Admin).unwrap()
     }
 }

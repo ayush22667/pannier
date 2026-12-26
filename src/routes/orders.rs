@@ -19,7 +19,7 @@ use crate::{
     db::orders::Item,
     errors::{ApiError, AppError, ErrorResponse},
     state::AppState,
-    types::{LatLng, Money, OrderId, OrderStatus, Role, UserId},
+    types::{LatLng, Money, OrderId, OrderStatus, RestaurantId, Role},
 };
 
 /// Send `items`, a `total`, or both. A `total` is taken as sent, since it may include fees the
@@ -28,13 +28,13 @@ use crate::{
 #[derive(Deserialize, Validate, ToSchema)]
 #[serde(from = "RawCreateOrder")]
 #[schema(example = json!({
-    "restaurant_id": "user_0193f1a07c1e7a529d0e3a5a0b6f2c11",
+    "restaurant_id": "restaurant_0193f1a07c1e7a529d0e3a5a0b6f2c14",
     "items": [{"name": "Paneer Roll", "qty": 2, "price": 120}],
     "dropoff": {"lat": 12.98, "lng": 77.60}
 }))]
 // `dropoff` stays an `Option` so that its absence is reported as a field error, not as bad JSON.
 pub struct CreateOrderRequest {
-    restaurant_id: UserId,
+    restaurant_id: RestaurantId,
     #[validate(nested, length(max = 100, message = "must have at most 100 items"))]
     #[schema(required = false)]
     items: Vec<ItemRequest>,
@@ -74,7 +74,7 @@ pub struct ItemRequest {
 #[derive(Deserialize)]
 struct RawCreateOrder {
     #[serde(alias = "restaurantId")]
-    restaurant_id: UserId,
+    restaurant_id: RestaurantId,
     items: Option<Vec<ItemRequest>>,
     #[serde(default, deserialize_with = "coordinates")]
     dropoff: Option<LatLng>,

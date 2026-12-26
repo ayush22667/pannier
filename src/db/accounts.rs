@@ -3,17 +3,17 @@ use diesel_async::RunQueryDsl;
 
 use super::{
     PgConn,
-    schema::{customers, restaurants, riders, users},
+    schema::{accounts, customers, restaurants, riders},
 };
 use crate::{
     errors::{ApiError, AppResult, DbResultExt},
-    types::{LatLng, RiderId, Role, UserId},
+    types::{AccountId, CustomerId, LatLng, RestaurantId, RiderId, Role},
 };
 
 #[derive(Debug, Queryable, Selectable)]
-#[diesel(table_name = users, check_for_backend(diesel::pg::Pg))]
-pub struct User {
-    pub id: UserId,
+#[diesel(table_name = accounts, check_for_backend(diesel::pg::Pg))]
+pub struct Account {
+    pub id: AccountId,
     pub role: Role,
     pub email: Option<String>,
     pub password_hash: Option<String>,
@@ -21,9 +21,9 @@ pub struct User {
 }
 
 #[derive(Insertable)]
-#[diesel(table_name = users)]
-pub struct NewUser<'a> {
-    pub id: UserId,
+#[diesel(table_name = accounts)]
+pub struct NewAccount<'a> {
+    pub id: AccountId,
     pub role: Role,
     pub email: Option<&'a str>,
     pub password_hash: Option<&'a str>,
@@ -31,10 +31,10 @@ pub struct NewUser<'a> {
 }
 
 /// Fails with `EmailTaken` when the email is already registered.
-pub async fn insert(conn: &mut PgConn, user: &NewUser<'_>) -> AppResult<()> {
-    let inserted = diesel::insert_into(users::table)
+pub async fn insert(conn: &mut PgConn, user: &NewAccount<'_>) -> AppResult<()> {
+    let inserted = diesel::insert_into(accounts::table)
         .values(user)
-        .on_conflict(users::email)
+        .on_conflict(accounts::email)
         .do_nothing()
         .execute(conn)
         .await
@@ -46,19 +46,19 @@ pub async fn insert(conn: &mut PgConn, user: &NewUser<'_>) -> AppResult<()> {
 }
 
 pub async fn upsert_admin(conn: &mut PgConn, email: &str, password_hash: &str) -> AppResult<()> {
-    diesel::insert_into(users::table)
-        .values(NewUser {
-            id: UserId::new(),
+    diesel::insert_into(accounts::table)
+        .values(NewAccount {
+            id: AccountId::new(),
             role: Role::Admin,
             email: Some(email),
             password_hash: Some(password_hash),
             name: "admin",
         })
-        .on_conflict(users::email)
+        .on_conflict(accounts::email)
         .do_update()
         .set((
-            users::role.eq(Role::Admin),
-            users::password_hash.eq(password_hash),
+            accounts::role.eq(Role::Admin),
+            accounts::password_hash.eq(password_hash),
         ))
         .execute(conn)
         .await
@@ -66,7 +66,11 @@ pub async fn upsert_admin(conn: &mut PgConn, email: &str, password_hash: &str) -
     Ok(())
 }
 
-pub async fn insert_customer(conn: &mut PgConn, id: UserId, at: Option<LatLng>) -> AppResult<()> {
+pub async fn insert_customer(
+    conn: &mut PgConn,
+    id: CustomerId,
+    at: Option<LatLng>,
+) -> AppResult<()> {
     diesel::insert_into(customers::table)
         .values((
             customers::id.eq(id),
@@ -81,7 +85,7 @@ pub async fn insert_customer(conn: &mut PgConn, id: UserId, at: Option<LatLng>) 
 
 pub async fn insert_restaurant(
     conn: &mut PgConn,
-    id: UserId,
+    id: RestaurantId,
     name: &str,
     at: LatLng,
 ) -> AppResult<()> {
@@ -107,20 +111,20 @@ pub async fn insert_rider(conn: &mut PgConn, id: RiderId, capacity: i32) -> AppR
     Ok(())
 }
 
-pub async fn by_email(conn: &mut PgConn, email: &str) -> AppResult<Option<User>> {
-    users::table
-        .filter(users::email.eq(email))
-        .select(User::as_select())
+pub async fn by_email(conn: &mut PgConn, email: &str) -> AppResult<Option<Account>> {
+    accounts::table
+        .filter(accounts::email.eq(email))
+        .select(Account::as_select())
         .first(conn)
         .await
         .optional()
         .db()
 }
 
-pub async fn by_id(conn: &mut PgConn, id: UserId) -> AppResult<Option<User>> {
-    users::table
+pub async fn by_id(conn: &mut PgConn, id: AccountId) -> AppResult<Option<Account>> {
+    accounts::table
         .find(id)
-        .select(User::as_select())
+        .select(Account::as_select())
         .first(conn)
         .await
         .optional()
@@ -131,7 +135,7 @@ pub async fn by_id(conn: &mut PgConn, id: UserId) -> AppResult<Option<User>> {
 pub async fn insert_actors(
     conn: &mut PgConn,
     role: Role,
-    actors: &[(UserId, LatLng)],
+    actors: &[(AccountId, LatLng)],
     rider_capacity: i32,
 ) -> AppResult<()> {
     if actors.is_empty() {
@@ -140,10 +144,10 @@ pub async fn insert_actors(
     let names: Vec<String> = (1..=actors.len())
         .map(|n| format!("eval-{role}-{n}"))
         .collect();
-    let accounts: Vec<NewUser<'_>> = actors
+    let accounts: Vec<NewAccount<'_>> = actors
         .iter()
         .zip(&names)
-        .map(|((id, _), name)| NewUser {
+        .map(|((id, _), name)| NewAccount {
             id: *id,
             role,
             email: None,
@@ -151,7 +155,7 @@ pub async fn insert_actors(
             name,
         })
         .collect();
-    diesel::insert_into(users::table)
+    diesel::insert_into(accounts::table)
         .values(&accounts)
         .execute(conn)
         .await
@@ -208,7 +212,7 @@ pub async fn insert_actors(
     Ok(())
 }
 
-pub async fn restaurant_location(conn: &mut PgConn, id: UserId) -> AppResult<Option<LatLng>> {
+pub async fn restaurant_location(conn: &mut PgConn, id: RestaurantId) -> AppResult<Option<LatLng>> {
     let at: Option<(f64, f64)> = restaurants::table
         .find(id)
         .select((restaurants::lat, restaurants::lng))
@@ -239,7 +243,7 @@ pub async fn rider(conn: &mut PgConn, id: RiderId) -> AppResult<Option<Rider>> {
 /// A restaurant as customers see it when choosing where to order.
 #[derive(Debug, Queryable)]
 pub struct Restaurant {
-    pub id: UserId,
+    pub id: RestaurantId,
     pub name: String,
     pub lat: f64,
     pub lng: f64,

@@ -5,17 +5,17 @@ use utoipa::ToSchema;
 use super::extract::ValidatedQuery;
 use crate::{
     auth::AuthUser,
-    db::users,
+    db::accounts,
     errors::{AppError, ErrorResponse},
     state::AppState,
-    types::{LatLng, UserId},
+    types::{LatLng, RestaurantId},
 };
 
 const MAX_LISTED: u32 = 50;
 
 #[derive(Serialize, ToSchema)]
 pub struct RestaurantView {
-    id: UserId,
+    id: RestaurantId,
     #[schema(example = "Roll House")]
     name: String,
     /// Where riders pick orders up.
@@ -43,7 +43,7 @@ pub async fn list(
     _caller: AuthUser,
     ValidatedQuery(near): ValidatedQuery<LatLng>,
 ) -> Result<Json<RestaurantsResponse>, AppError> {
-    let found = users::restaurants_near(&mut *state.db.conn().await?, near, MAX_LISTED).await?;
+    let found = accounts::restaurants_near(&mut *state.db.conn().await?, near, MAX_LISTED).await?;
     Ok(Json(RestaurantsResponse {
         restaurants: found
             .into_iter()

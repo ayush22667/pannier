@@ -135,12 +135,6 @@ async fn eval_actors_have_the_contract_shape_and_working_tokens() {
     assert_eq!(body["riders"].as_array().unwrap().len(), 2);
     assert_eq!(keys(&body["riders"][0]), ["capacity", "id", "token"]);
     assert_eq!(keys(&body["customers"][0]), ["id", "token"]);
-    assert!(
-        body["riders"][0]["id"]
-            .as_str()
-            .unwrap()
-            .starts_with("user_")
-    );
     assert_eq!(body["riders"][0]["capacity"], 3);
 
     // Nothing is assumed: not the place, not the capacity, not a count.
@@ -161,6 +155,8 @@ async fn eval_actors_have_the_contract_shape_and_working_tokens() {
         ("customers", "customer"),
     ] {
         let actor = &body[list][0];
+        let id = actor["id"].as_str().unwrap();
+        assert!(id.starts_with(&format!("{role}_")), "{id}");
         let me = app
             .get("/api/auth/me", actor["token"].as_str().unwrap())
             .await

@@ -7,13 +7,13 @@ use serde::Deserialize;
 use crate::{
     errors::{ApiError, AppError},
     state::AppState,
-    types::{Role, UserId},
+    types::{AccountId, RiderId, Role},
 };
 
 /// The authenticated caller, taken from the bearer token without a database lookup.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AuthUser {
-    pub id: UserId,
+    pub id: AccountId,
     pub role: Role,
 }
 
@@ -31,10 +31,10 @@ impl AuthUser {
         }
     }
 
-    /// The caller is `role` and the path names the caller.
-    pub fn require_self(self, role: Role, id: UserId) -> Result<(), ApiError> {
-        self.require(role)?;
-        if self.id == id || self.is_admin() {
+    /// The caller is the rider the path names.
+    pub fn require_rider(self, id: RiderId) -> Result<(), ApiError> {
+        self.require(Role::Rider)?;
+        if id == self.id || self.is_admin() {
             Ok(())
         } else {
             Err(ApiError::Forbidden)

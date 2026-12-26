@@ -5,7 +5,7 @@ use super::{
     tracking,
 };
 use crate::{
-    db::{orders, users},
+    db::{accounts, orders},
     errors::{ApiError, AppResult},
     redis::Presence,
     state::AppState,
@@ -30,7 +30,7 @@ pub struct RiderProfile {
 
 pub async fn profile(state: &AppState, id: RiderId) -> AppResult<RiderProfile> {
     let mut conn = state.db.conn().await?;
-    let rider = users::rider(&mut conn, id)
+    let rider = accounts::rider(&mut conn, id)
         .await?
         .ok_or(ApiError::RiderNotFound)?;
     let carrying = orders::active_for_riders(&mut conn, &[id]).await?;

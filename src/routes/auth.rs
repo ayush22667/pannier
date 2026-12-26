@@ -7,10 +7,10 @@ use super::extract::ValidatedJson;
 use crate::{
     auth::AuthUser,
     core::accounts::{self, Registration},
-    db::users::{self, User},
+    db::accounts::Account,
     errors::{ApiError, AppError, ErrorResponse},
     state::AppState,
-    types::{LatLng, Role, UserId},
+    types::{LatLng, Role},
 };
 
 #[derive(Deserialize, Validate, ToSchema)]
@@ -54,17 +54,19 @@ pub struct LoginRequest {
 
 #[derive(Serialize, ToSchema)]
 pub struct UserView {
-    id: UserId,
+    /// Prefixed with the role.
+    #[schema(example = "customer_0193f1a07c1e7a529d0e3a5a0b6f2c12")]
+    id: String,
     role: Role,
     name: String,
     /// `null` for test actors.
     email: Option<String>,
 }
 
-impl From<User> for UserView {
-    fn from(user: User) -> Self {
+impl From<Account> for UserView {
+    fn from(user: Account) -> Self {
         Self {
-            id: user.id,
+            id: user.id.text(user.role),
             role: user.role,
             name: user.name,
             email: user.email,
@@ -79,7 +81,7 @@ pub struct Session {
     token: String,
 }
 
-fn session(state: &AppState, user: User) -> Result<Session, AppError> {
+fn session(state: &AppState, user: Account) -> Result<Session, AppError> {
     Ok(Session {
         token: state.jwt.issue(user.id, user.role)?,
         user: user.into(),
@@ -141,7 +143,7 @@ pub struct Me {
     (status = 401, body = ErrorResponse),
 ))]
 pub async fn me(State(state): State<AppState>, caller: AuthUser) -> Result<Json<Me>, AppError> {
-    let user = users::by_id(&mut *state.db.conn().await?, caller.id)
+    let user = crate::db::accounts::by_id(&mut *state.db.conn().await?, caller.id)
         .await?
         .ok_or(ApiError::InvalidToken)?;
     Ok(Json(Me { user: user.into() }))

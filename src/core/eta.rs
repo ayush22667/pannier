@@ -167,13 +167,13 @@ impl Plan {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::types::UserId;
+    use crate::types::{CustomerId, RestaurantId, RiderId};
 
     const HOME: LatLng = LatLng::new(12.9716, 77.5946);
 
     fn carrying(status: OrderStatus, pickup: LatLng, dropoff: LatLng) -> ActiveOrder {
         ActiveOrder {
-            rider_id: UserId::new(),
+            rider_id: RiderId::new(),
             id: OrderId::new(),
             status,
             pickup_lat: pickup.lat,
@@ -207,8 +207,8 @@ mod tests {
 
     fn an_order(status: OrderStatus) -> Order {
         serde_json::from_value(serde_json::json!({
-            "id": OrderId::new(), "customer_id": UserId::new(), "restaurant_id": UserId::new(),
-            "rider_id": UserId::new(), "status": status, "payment_status": "PAID", "items": [],
+            "id": OrderId::new(), "customer_id": CustomerId::new(), "restaurant_id": RestaurantId::new(),
+            "rider_id": RiderId::new(), "status": status, "payment_status": "PAID", "items": [],
             "total_cents": 0, "currency": "INR", "pickup_cell": "",
             "pickup_lat": HOME.lat, "pickup_lng": HOME.lng,
             "dropoff_lat": HOME.offset_m(3_000.0, 0.0).lat, "dropoff_lng": HOME.lng,

@@ -19,7 +19,7 @@ use futures::future::join_all;
 use pannier::{
     core::dispatch,
     db::schema::{offers, orders, riders},
-    types::{OrderId, UserId},
+    types::{OrderId, RiderId},
 };
 use uuid::Uuid;
 
@@ -289,7 +289,7 @@ async fn second_pending_offer_for_order_violates_unique_index() {
         .values((
             offers::id.eq(Uuid::now_v7()),
             offers::order_id.eq(order.parse::<OrderId>().unwrap()),
-            offers::rider_id.eq(actors.riders[1].id.parse::<UserId>().unwrap()),
+            offers::rider_id.eq(actors.riders[1].id.parse::<RiderId>().unwrap()),
             offers::status.eq("PENDING"),
             offers::round.eq(0),
             offers::distance_m.eq(1),
@@ -310,7 +310,7 @@ async fn polled_around_the_marker(markers: bool) -> (usize, usize) {
     let app = TestApp::spawn(|s| s.dispatch.offer_markers = markers).await;
     let actors = app.actors(1, 1, 1, 2).await;
     let rider = &actors.riders[0];
-    let rider_id: UserId = rider.id.parse().unwrap();
+    let rider_id: RiderId = rider.id.parse().unwrap();
     // Not `READY`, so dispatch leaves it alone.
     let order = app
         .create_order(&actors.customers[0], &actors.restaurants[0])
@@ -392,7 +392,10 @@ async fn cancelled_ready_order_withdraws_offer() {
     let admin = app
         .state
         .jwt
-        .issue(UserId::new(), pannier::types::Role::Admin)
+        .issue(
+            pannier::types::AccountId::new(),
+            pannier::types::Role::Admin,
+        )
         .unwrap();
     let order = app
         .ready_order(&actors.customers[0], &actors.restaurants[0], None)
@@ -540,7 +543,7 @@ async fn redis_losing_its_data_does_not_take_orders_away() {
 async fn capacity_stays_in_range_without_a_database_constraint() {
     let app = TestApp::spawn(|_| {}).await;
     let actors = app.actors(1, 0, 0, 2).await;
-    let id: UserId = actors.riders[0].id.parse().unwrap();
+    let id: RiderId = actors.riders[0].id.parse().unwrap();
 
     let taken = join_all((0..20).map(|_| async {
         pannier::db::offers::take_capacity(&mut *app.db().await, id)
@@ -566,7 +569,7 @@ async fn offered_while_nearest_is_locked(held_for: Duration) -> &'static str {
     let app = TestApp::spawn(|_| {}).await;
     let actors = app.actors(2, 1, 1, 2).await;
     riders_at(&app, &actors, &[50.0, 2200.0]).await;
-    let nearest: UserId = actors.riders[0].id.parse().unwrap();
+    let nearest: RiderId = actors.riders[0].id.parse().unwrap();
     let id = app.ready_order(&actors.customers[0], &actors.restaurants[0], None);
 
     let locked = tokio::sync::Notify::new();
@@ -578,7 +581,7 @@ async fn offered_while_nearest_is_locked(held_for: Duration) -> &'static str {
                     .find(nearest)
                     .select(riders::id)
                     .for_update()
-                    .first::<UserId>(conn)
+                    .first::<RiderId>(conn)
                     .await?;
                 locked.notify_one();
                 tokio::time::sleep(held_for).await;

@@ -10,6 +10,8 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+use super::Role;
+
 /// Ids are UUIDv7 in Postgres and `<prefix>_<32 hex digits>` everywhere they are text: the API,
 /// tokens, Redis. The prefix is optional when reading, but a different one is refused.
 macro_rules! id_type {
@@ -78,13 +80,48 @@ macro_rules! id_type {
 }
 
 id_type! {
-    UserId, "user", "user_0193f1a07c1e7a529d0e3a5a0b6f2c12";
+    AccountId, "account", "account_0193f1a07c1e7a529d0e3a5a0b6f2c12";
+    CustomerId, "customer", "customer_0193f1a07c1e7a529d0e3a5a0b6f2c12";
+    RestaurantId, "restaurant", "restaurant_0193f1a07c1e7a529d0e3a5a0b6f2c14";
+    RiderId, "rider", "rider_0193f1a07c1e7a529d0e3a5a0b6f2c15";
     OrderId, "order", "order_0193f1a07c1e7a529d0e3a5a0b6f2c11";
     OfferId, "offer", "offer_0193f1a07c1e7a529d0e3a5a0b6f2c13";
 }
 
-/// A rider is a user; the id is the same value.
-pub type RiderId = UserId;
+/// A customer, restaurant or rider has the same id as the account it logs in with.
+macro_rules! role_id {
+    ($($name:ident),+) => {$(
+        impl From<AccountId> for $name {
+            fn from(id: AccountId) -> Self {
+                Self(id.0)
+            }
+        }
+
+        impl PartialEq<AccountId> for $name {
+            fn eq(&self, other: &AccountId) -> bool {
+                self.0 == other.0
+            }
+        }
+    )+};
+}
+
+role_id!(CustomerId, RestaurantId, RiderId);
+
+impl AccountId {
+    /// The id as the API shows it, prefixed with the account's role: `rider_…`.
+    pub fn text(self, role: Role) -> String {
+        format!("{role}_{}", self.0.simple())
+    }
+
+    /// Reads what [`Self::text`] wrote for the same role.
+    pub fn from_text(text: &str, role: Role) -> Option<Self> {
+        text.strip_prefix(&role.to_string())?
+            .strip_prefix('_')?
+            .parse()
+            .ok()
+            .map(Self)
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -107,7 +144,7 @@ mod tests {
     fn a_bare_uuid_is_read_but_another_prefix_is_not() {
         assert_eq!(RAW.parse::<OrderId>().unwrap().to_string(), TEXT);
         assert!(TEXT.parse::<OfferId>().is_err());
-        assert!(TEXT.parse::<UserId>().is_err());
+        assert!(TEXT.parse::<RiderId>().is_err());
         for text in [
             "",
             "order_",
@@ -116,5 +153,19 @@ mod tests {
         ] {
             assert!(text.parse::<OrderId>().is_err(), "{text}");
         }
+    }
+
+    #[test]
+    fn an_account_id_reads_as_the_id_of_its_role() {
+        let id = AccountId::new();
+        assert_eq!(id.text(Role::Rider), RiderId::from(id).to_string());
+        assert_eq!(id.text(Role::Customer), CustomerId::from(id).to_string());
+        assert_eq!(
+            id.text(Role::Restaurant),
+            RestaurantId::from(id).to_string()
+        );
+        let text = id.text(Role::Rider);
+        assert_eq!(AccountId::from_text(&text, Role::Rider), Some(id));
+        assert_eq!(AccountId::from_text(&text, Role::Customer), None);
     }
 }

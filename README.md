@@ -105,7 +105,7 @@ curl --request POST http://localhost:8080/api/auth/register \
 
 ```json
 {
-  "user": { "id": "user_01a2b12c95c270b798700b7fa7354cb5", "role": "customer", "name": "Asha", "email": "customer@example.com" },
+  "user": { "id": "customer_01a2b12c95c270b798700b7fa7354cb5", "role": "customer", "name": "Asha", "email": "customer@example.com" },
   "token": "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9…"
 }
 ```

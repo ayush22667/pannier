@@ -41,14 +41,14 @@ mod tests {
     use super::*;
     use crate::{
         settings::Settings,
-        types::{OrderId, UserId},
+        types::{OrderId, RiderId},
     };
 
     const KITCHEN: LatLng = LatLng::new(12.9716, 77.5946);
 
     fn order(status: OrderStatus, dropoff: LatLng) -> ActiveOrder {
         ActiveOrder {
-            rider_id: UserId::new(),
+            rider_id: RiderId::new(),
             id: OrderId::new(),
             status,
             pickup_lat: KITCHEN.lat,

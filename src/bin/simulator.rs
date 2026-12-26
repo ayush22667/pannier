@@ -16,7 +16,7 @@ use std::{
 
 use clap::Parser;
 use hmac::{Hmac, KeyInit, Mac};
-use pannier::types::{LatLng, OfferId, OrderId, UserId};
+use pannier::types::{LatLng, OfferId, OrderId};
 use reqwest::{Client, Method, StatusCode};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -89,7 +89,7 @@ fn parse_point(text: &str) -> Result<LatLng, String> {
 
 #[derive(Clone, Deserialize)]
 struct Actor {
-    id: UserId,
+    id: String,
     token: String,
 }
 
@@ -123,7 +123,7 @@ struct Timings {
     /// From a rider sending a ping to a customer's stream showing that position.
     ping_to_stream: Vec<f64>,
     /// Each rider's latest ping and when it was sent.
-    last_ping: HashMap<UserId, (LatLng, Instant)>,
+    last_ping: HashMap<String, (LatLng, Instant)>,
 }
 
 fn bump(counter: &AtomicU64) {
@@ -134,7 +134,7 @@ fn bump(counter: &AtomicU64) {
 #[derive(Default)]
 struct Ledger {
     orders: Vec<(OrderId, Actor)>,
-    riders_of: HashMap<OrderId, Vec<UserId>>,
+    riders_of: HashMap<OrderId, Vec<String>>,
     violations: Vec<String>,
     unexpected: BTreeMap<String, u64>,
 }
@@ -367,14 +367,14 @@ async fn watch(world: Arc<World>, order: OrderId, token: String) {
 struct StreamEvent {
     #[serde(rename = "type")]
     kind: String,
-    rider_id: Option<UserId>,
+    rider_id: Option<String>,
     location: Option<LatLng>,
 }
 
 impl World {
     fn saw(&self, event: &StreamEvent) {
         bump(&self.counters.stream_events);
-        let (Some(rider), Some(shown)) = (event.rider_id, event.location) else {
+        let (Some(rider), Some(shown)) = (&event.rider_id, event.location) else {
             return;
         };
         if event.kind != "location" {
@@ -382,7 +382,7 @@ impl World {
         }
         let mut timings = self.timings();
         // An older position on the stream says nothing about the latest ping.
-        if let Some(&(at, sent)) = timings.last_ping.get(&rider)
+        if let Some(&(at, sent)) = timings.last_ping.get(rider)
             && at.haversine_m(shown) < 0.01
         {
             let took = sent.elapsed().as_secs_f64() * 1000.0;
@@ -439,7 +439,10 @@ impl Rider {
         let path = format!("/api/riders/{}/location", self.me.id);
         let body = json!({"lat": self.at.lat, "lng": self.at.lng});
         let sent = (self.at, Instant::now());
-        self.world.timings().last_ping.insert(self.me.id, sent);
+        self.world
+            .timings()
+            .last_ping
+            .insert(self.me.id.clone(), sent);
         self.world
             .call(Method::POST, &path, &self.me.token, None, Some(&body))
             .await;
@@ -501,7 +504,7 @@ impl Rider {
 
         let mut ledger = self.world.ledger();
         let riders = ledger.riders_of.entry(offer.order_id).or_default();
-        riders.push(self.me.id);
+        riders.push(self.me.id.clone());
         if riders.len() > 1 {
             let problem = format!("order {} accepted by {riders:?}", offer.order_id);
             ledger.violations.push(problem);
@@ -574,9 +577,9 @@ async fn audit(world: &World) -> Vec<f64> {
             continue;
         };
         let field = |name: &str| reply.body.get(name).and_then(Value::as_str);
-        let claimed: Option<UserId> = field("rider_id").and_then(|id| id.parse().ok());
+        let claimed: Option<String> = field("rider_id").map(str::to_owned);
         let mut ledger = world.ledger();
-        let witnessed = ledger.riders_of.get(&id).and_then(|r| r.last()).copied();
+        let witnessed = ledger.riders_of.get(&id).and_then(|r| r.last()).cloned();
         if claimed != witnessed {
             let problem = format!("order {id}: service says {claimed:?}, riders say {witnessed:?}");
             ledger.violations.push(problem);

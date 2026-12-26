@@ -129,7 +129,7 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::*;
-    use crate::types::{OrderId, UserId};
+    use crate::types::{CustomerId, OrderId, RestaurantId, RiderId};
 
     /// Builds an order from stage times in minutes after placement; now is minute 60, and
     /// delivery was promised at minute 20.
@@ -137,8 +137,8 @@ mod tests {
         let placed = Utc::now() - TimeDelta::minutes(60);
         let minute = |m: i64| placed + TimeDelta::minutes(m);
         let mut order = json!({
-            "id": OrderId::new(), "customer_id": UserId::new(), "restaurant_id": UserId::new(),
-            "rider_id": stages.get("assigned_at").map(|_| UserId::new()),
+            "id": OrderId::new(), "customer_id": CustomerId::new(), "restaurant_id": RestaurantId::new(),
+            "rider_id": stages.get("assigned_at").map(|_| RiderId::new()),
             "status": "READY", "payment_status": "PAID", "items": [],
             "total_cents": 0, "currency": "INR", "pickup_cell": "",
             "pickup_lat": 12.97, "pickup_lng": 77.59, "dropoff_lat": 12.98, "dropoff_lng": 77.59,

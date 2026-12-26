@@ -1,7 +1,7 @@
 //! Table definitions, in the form `diesel print-schema` produces.
 
 diesel::table! {
-    users (id) {
+    accounts (id) {
         id -> Uuid,
         role -> Text,
         email -> Nullable<Text>,

@@ -1,5 +1,6 @@
 -- Allowed values and ranges are enforced by the application, not by CHECK constraints.
-CREATE TABLE users (
+-- Login accounts for every role. What is specific to a role is in the table of that role.
+CREATE TABLE accounts (
   id UUID PRIMARY KEY,
   role TEXT NOT NULL,
   email TEXT UNIQUE,
@@ -8,25 +9,25 @@ CREATE TABLE users (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE TABLE customers (
-  id UUID PRIMARY KEY REFERENCES users(id),
+  id UUID PRIMARY KEY REFERENCES accounts(id),
   lat DOUBLE PRECISION,
   lng DOUBLE PRECISION
 );
 CREATE TABLE restaurants (
-  id UUID PRIMARY KEY REFERENCES users(id),
+  id UUID PRIMARY KEY REFERENCES accounts(id),
   name TEXT NOT NULL,
   lat DOUBLE PRECISION NOT NULL,
   lng DOUBLE PRECISION NOT NULL
 );
 CREATE TABLE riders (
-  id UUID PRIMARY KEY REFERENCES users(id),
+  id UUID PRIMARY KEY REFERENCES accounts(id),
   capacity INT NOT NULL DEFAULT 2,
   active_load INT NOT NULL DEFAULT 0
 );
 
 CREATE TABLE orders (
   id UUID PRIMARY KEY,
-  customer_id UUID NOT NULL REFERENCES users(id),
+  customer_id UUID NOT NULL REFERENCES accounts(id),
   restaurant_id UUID NOT NULL REFERENCES restaurants(id),
   rider_id UUID REFERENCES riders(id),
   status TEXT NOT NULL,

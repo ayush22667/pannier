@@ -53,7 +53,7 @@ async fn seed_admin(settings: &Settings, db: &Db) -> AppResult<()> {
     }
     let hash = password::hash(auth.admin_password.expose_secret().to_owned()).await?;
     let email = auth.admin_email.trim().to_lowercase();
-    db::users::upsert_admin(&mut *db.conn().await?, &email, &hash).await
+    db::accounts::upsert_admin(&mut *db.conn().await?, &email, &hash).await
 }
 
 /// Runs the configured role on an open listener until `state.cancel` fires.

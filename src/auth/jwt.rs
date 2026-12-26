@@ -12,12 +12,12 @@ use super::AuthUser;
 use crate::{
     errors::{ApiError, AppResult},
     settings::Auth,
-    types::{Role, UserId},
+    types::{AccountId, Role},
 };
 
 #[derive(Debug, Serialize, Deserialize)]
 struct Claims {
-    sub: UserId,
+    sub: String,
     role: Role,
     iat: i64,
     exp: i64,
@@ -51,10 +51,10 @@ impl JwtKeys {
         })))
     }
 
-    pub fn issue(&self, id: UserId, role: Role) -> AppResult<String> {
+    pub fn issue(&self, id: AccountId, role: Role) -> AppResult<String> {
         let iat = Utc::now().timestamp();
         let claims = Claims {
-            sub: id,
+            sub: id.text(role),
             role,
             iat,
             exp: iat + self.0.ttl_secs,
@@ -65,15 +65,17 @@ impl JwtKeys {
     }
 
     pub fn verify(&self, token: &str) -> Result<AuthUser, ApiError> {
-        decode::<Claims>(token, &self.0.decoding, &self.0.validation)
-            .map(|token| AuthUser {
-                id: token.claims.sub,
-                role: token.claims.role,
-            })
+        let claims = decode::<Claims>(token, &self.0.decoding, &self.0.validation)
             .map_err(|error| match error.kind() {
                 ErrorKind::ExpiredSignature => ApiError::TokenExpired,
                 _ => ApiError::InvalidToken,
-            })
+            })?
+            .claims;
+        let id = AccountId::from_text(&claims.sub, claims.role).ok_or(ApiError::InvalidToken)?;
+        Ok(AuthUser {
+            id,
+            role: claims.role,
+        })
     }
 }
 
@@ -93,7 +95,7 @@ mod tests {
     #[test]
     fn expired_and_forged_tokens_are_told_apart() {
         let ours = keys("0123456789abcdef0123456789abcdef", 60);
-        let id = UserId::new();
+        let id = AccountId::new();
         let user = ours.verify(&ours.issue(id, Role::Rider).unwrap()).unwrap();
         assert_eq!((user.id, user.role), (id, Role::Rider));
 

@@ -14,19 +14,19 @@ use super::{
 use crate::{
     auth::AuthUser,
     db::{
-        offers,
+        accounts, offers,
         orders::{self, EventKind, Item, Items, NewOrder, Order},
-        users,
     },
     errors::{ApiError, AppError, AppResult},
     state::AppState,
     types::{
-        DelayReason, LatLng, Money, OrderId, OrderStatus, PaymentStatus, RiderId, Role, UserId,
+        CustomerId, DelayReason, LatLng, Money, OrderId, OrderStatus, PaymentStatus, RestaurantId,
+        RiderId, Role,
     },
 };
 
 pub struct PlaceOrder {
-    pub restaurant_id: UserId,
+    pub restaurant_id: RestaurantId,
     pub items: Vec<Item>,
     pub total: Option<Money>,
     pub dropoff: LatLng,
@@ -47,7 +47,7 @@ pub async fn place(state: &AppState, customer: AuthUser, request: PlaceOrder) ->
 
     // Bound to a statement, so the connection is back in the pool before the routing engine,
     // which may take a while, is asked.
-    let pickup = users::restaurant_location(&mut *state.db.conn().await?, request.restaurant_id)
+    let pickup = accounts::restaurant_location(&mut *state.db.conn().await?, request.restaurant_id)
         .await?
         .ok_or(ApiError::RestaurantNotFound)?;
     let ride = Box::pin(routing::drive(state, &[pickup, dropoff])).await;
@@ -71,7 +71,7 @@ pub async fn place(state: &AppState, customer: AuthUser, request: PlaceOrder) ->
                 conn,
                 &NewOrder {
                     id: OrderId::new(),
-                    customer_id: customer.id,
+                    customer_id: customer.id.into(),
                     restaurant_id: request.restaurant_id,
                     status: OrderStatus::Placed,
                     payment_status: PaymentStatus::Unpaid,
@@ -102,7 +102,7 @@ pub async fn place(state: &AppState, customer: AuthUser, request: PlaceOrder) ->
                 }
                 None => {
                     let key = &request.idempotency_key;
-                    let order = orders::by_idempotency_key(conn, customer.id, key).await?;
+                    let order = orders::by_idempotency_key(conn, customer.id.into(), key).await?;
                     if order.request_hash.as_deref() != Some(request_hash.as_slice()) {
                         return Err(ApiError::IdempotencyKeyReused.into());
                     }
@@ -158,8 +158,9 @@ pub async fn load_readable(state: &AppState, caller: AuthUser, id: OrderId) -> A
         Role::Customer => order.customer_id == caller.id,
         Role::Restaurant => order.restaurant_id == caller.id,
         Role::Rider => {
-            order.rider_id == Some(caller.id)
-                || offers::has_open_offer(&mut *state.db.conn().await?, id, caller.id).await?
+            order.rider_id.is_some_and(|rider| rider == caller.id)
+                || offers::has_open_offer(&mut *state.db.conn().await?, id, caller.id.into())
+                    .await?
         }
     };
     if !allowed {
@@ -227,8 +228,8 @@ pub struct OrderView {
     #[schema(example = "INR")]
     pub currency: String,
     pub payment_status: PaymentStatus,
-    pub customer_id: UserId,
-    pub restaurant_id: UserId,
+    pub customer_id: CustomerId,
+    pub restaurant_id: RestaurantId,
     pub rider_id: Option<RiderId>,
     pub items: Vec<Item>,
     pub pickup: LatLng,

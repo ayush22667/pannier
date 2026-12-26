@@ -57,6 +57,11 @@ async fn placing_an_order() {
     let body = json!({"restaurant_id": customer.id, "total": 10, "dropoff": door()});
     app.place(customer, body)
         .await
+        .expect_error(400, "INVALID_JSON");
+    let unknown = "restaurant_0193f1a07c1e7a529d0e3a5a0b6f2c11";
+    let body = json!({"restaurant_id": unknown, "total": 10, "dropoff": door()});
+    app.place(customer, body)
+        .await
         .expect_error(404, "RESTAURANT_NOT_FOUND");
 }
 

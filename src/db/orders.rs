@@ -23,8 +23,8 @@ use super::{
 use crate::{
     errors::{AppError, AppResult, DbResultExt},
     types::{
-        DelayReason, LatLng, Money, OfferStatus, OrderId, OrderStatus, PaymentStatus, RiderId,
-        Role, UserId,
+        AccountId, CustomerId, DelayReason, LatLng, Money, OfferStatus, OrderId, OrderStatus,
+        PaymentStatus, RestaurantId, RiderId, Role,
     },
 };
 
@@ -65,8 +65,8 @@ impl FromSql<Jsonb, Pg> for Items {
 #[diesel(table_name = orders, check_for_backend(Pg))]
 pub struct Order {
     pub id: OrderId,
-    pub customer_id: UserId,
-    pub restaurant_id: UserId,
+    pub customer_id: CustomerId,
+    pub restaurant_id: RestaurantId,
     pub rider_id: Option<RiderId>,
     pub status: OrderStatus,
     pub payment_status: PaymentStatus,
@@ -119,8 +119,8 @@ impl Order {
 #[diesel(table_name = orders)]
 pub struct NewOrder<'a> {
     pub id: OrderId,
-    pub customer_id: UserId,
-    pub restaurant_id: UserId,
+    pub customer_id: CustomerId,
+    pub restaurant_id: RestaurantId,
     pub status: OrderStatus,
     pub payment_status: PaymentStatus,
     pub items: &'a Items,
@@ -153,7 +153,7 @@ pub async fn insert(conn: &mut PgConn, new: &NewOrder<'_>) -> AppResult<Option<O
 
 pub async fn by_idempotency_key(
     conn: &mut PgConn,
-    customer_id: UserId,
+    customer_id: CustomerId,
     key: &str,
 ) -> AppResult<Order> {
     orders::table
@@ -495,7 +495,7 @@ impl EventKind {
 /// Who caused an event: a user, or the service itself.
 #[derive(Debug, Clone, Copy)]
 pub struct EventActor {
-    pub id: Option<UserId>,
+    pub id: Option<AccountId>,
     pub role: &'static str,
 }
 
@@ -626,7 +626,7 @@ pub async fn overdue(conn: &mut PgConn, limit: u32) -> AppResult<Vec<(Order, i64
 pub async fn recent_for(
     conn: &mut PgConn,
     role: Role,
-    user: UserId,
+    user: AccountId,
     limit: u32,
 ) -> AppResult<Vec<Order>> {
     let mine = orders::table.select(Order::as_select()).into_boxed();

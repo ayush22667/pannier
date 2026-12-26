@@ -15,7 +15,7 @@ use crate::{
     db::offers::OpenOffer,
     errors::{AppError, ErrorResponse},
     state::AppState,
-    types::{LatLng, Money, OfferId, OfferStatus, OrderId, RiderId, Role, UserId},
+    types::{LatLng, Money, OfferId, OfferStatus, OrderId, RestaurantId, RiderId},
 };
 
 #[derive(Serialize, ToSchema)]
@@ -46,7 +46,7 @@ pub async fn report_location(
     ApiPath(id): ApiPath<RiderId>,
     ValidatedJson(at): ValidatedJson<LatLng>,
 ) -> Result<Json<LocationResponse>, AppError> {
-    caller.require_self(Role::Rider, id)?;
+    caller.require_rider(id)?;
     let updated_at = locations::ping(&state, id, at).await?;
     Ok(Json(LocationResponse {
         rider_id: id,
@@ -110,7 +110,7 @@ pub async fn get(
     caller: AuthUser,
     ApiPath(id): ApiPath<RiderId>,
 ) -> Result<Json<RiderView>, AppError> {
-    caller.require_self(Role::Rider, id)?;
+    caller.require_rider(id)?;
     let profile = locations::profile(&state, id).await?;
     Ok(Json(RiderView {
         id,
@@ -134,7 +134,7 @@ pub struct OfferView {
     distance_m: i32,
     pickup: LatLng,
     dropoff: LatLng,
-    restaurant_id: UserId,
+    restaurant_id: RestaurantId,
     total: Money,
 }
 
@@ -173,7 +173,7 @@ pub async fn offers(
     caller: AuthUser,
     ApiPath(id): ApiPath<RiderId>,
 ) -> Result<Json<OffersResponse>, AppError> {
-    caller.require_self(Role::Rider, id)?;
+    caller.require_rider(id)?;
     let offers = core::offers::open_for(&state, id).await?;
     Ok(Json(OffersResponse {
         offers: offers.into_iter().map(Into::into).collect(),
@@ -204,7 +204,7 @@ pub async fn accept_offer(
     caller: AuthUser,
     ApiPath((id, offer_id)): ApiPath<(RiderId, OfferId)>,
 ) -> Result<Json<AcceptResponse>, AppError> {
-    caller.require_self(Role::Rider, id)?;
+    caller.require_rider(id)?;
     let order = core::offers::accept(&state, caller, id, offer_id).await?;
     Ok(Json(AcceptResponse {
         offer_id,

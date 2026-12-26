@@ -8,7 +8,7 @@ use crate::{
     core::eval::{self, Actor, ActorRequest},
     errors::{AppError, ErrorResponse},
     state::AppState,
-    types::{LatLng, UserId},
+    types::LatLng,
 };
 
 #[derive(Deserialize, Validate, ToSchema)]
@@ -33,14 +33,16 @@ pub struct EvalActorsRequest {
 
 #[derive(Serialize, ToSchema)]
 pub struct EvalRider {
-    id: UserId,
+    #[schema(example = "rider_0193f1a07c1e7a529d0e3a5a0b6f2c15")]
+    id: String,
     token: String,
     capacity: i32,
 }
 
 #[derive(Serialize, ToSchema)]
 pub struct EvalActor {
-    id: UserId,
+    /// Prefixed with the actor's role.
+    id: String,
     token: String,
 }
 

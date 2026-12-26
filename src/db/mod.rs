@@ -1,12 +1,12 @@
 //! Diesel queries live here and only here. Every function takes the connection to run on, so
 //! the caller decides whether it is part of a transaction.
 
+pub mod accounts;
 pub mod offers;
 pub mod orders;
 pub mod payments;
 pub mod schema;
 mod tls;
-pub mod users;
 
 use std::time::Duration;
 

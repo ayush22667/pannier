@@ -2,10 +2,10 @@ use diesel_async::AsyncConnection;
 
 use crate::{
     auth::password,
-    db::users::{self, NewUser, User},
+    db::accounts::{self, Account, NewAccount},
     errors::{ApiError, AppError, AppResult},
     state::AppState,
-    types::{LatLng, Role, UserId},
+    types::{AccountId, LatLng, Role},
 };
 
 pub struct Registration {
@@ -22,11 +22,11 @@ pub fn normalize_email(email: &str) -> String {
     email.trim().to_lowercase()
 }
 
-pub async fn register(state: &AppState, new: Registration) -> AppResult<User> {
+pub async fn register(state: &AppState, new: Registration) -> AppResult<Account> {
     let email = normalize_email(&new.email);
     let password_hash = password::hash(new.password).await?;
-    let user = NewUser {
-        id: UserId::new(),
+    let user = NewAccount {
+        id: AccountId::new(),
         role: new.role,
         email: Some(&email),
         password_hash: Some(&password_hash),
@@ -38,20 +38,22 @@ pub async fn register(state: &AppState, new: Registration) -> AppResult<User> {
         .conn()
         .await?
         .transaction(async |conn| {
-            users::insert(conn, &user).await?;
+            accounts::insert(conn, &user).await?;
             match new.role {
-                Role::Customer => users::insert_customer(conn, user.id, new.location).await?,
+                Role::Customer => {
+                    accounts::insert_customer(conn, user.id.into(), new.location).await?
+                }
                 Role::Restaurant => {
                     let at = new.location.ok_or_else(|| {
                         ApiError::field("location", "is required for a restaurant")
                     })?;
-                    users::insert_restaurant(conn, user.id, user.name, at).await?;
+                    accounts::insert_restaurant(conn, user.id.into(), user.name, at).await?;
                 }
                 Role::Rider => {
                     let capacity = new
                         .capacity
                         .ok_or_else(|| ApiError::field("capacity", "is required for a rider"))?;
-                    users::insert_rider(conn, user.id, capacity).await?;
+                    accounts::insert_rider(conn, user.id.into(), capacity).await?;
                 }
                 Role::Admin => return Err(ApiError::Forbidden.into()),
             }
@@ -60,7 +62,7 @@ pub async fn register(state: &AppState, new: Registration) -> AppResult<User> {
         .await
         .map_err(AppError::into_report)?;
 
-    Ok(User {
+    Ok(Account {
         id: user.id,
         role: new.role,
         password_hash: None,
@@ -69,8 +71,8 @@ pub async fn register(state: &AppState, new: Registration) -> AppResult<User> {
     })
 }
 
-pub async fn login(state: &AppState, email: &str, password: String) -> AppResult<User> {
-    let user = users::by_email(&mut *state.db.conn().await?, &normalize_email(email)).await?;
+pub async fn login(state: &AppState, email: &str, password: String) -> AppResult<Account> {
+    let user = accounts::by_email(&mut *state.db.conn().await?, &normalize_email(email)).await?;
     let (user, stored) = match user {
         Some(mut user) => {
             let stored = user.password_hash.take();
