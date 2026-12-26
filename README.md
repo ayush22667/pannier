@@ -1,0 +1,342 @@
+# Pannier
+
+Backend for a food delivery service: it takes orders, finds a rider for each one, and shows customers where their food is.
+
+[Quick start](#quick-start) | [Test logins](#test-logins) | [Feature status](#feature-status) | [API](#api) | [Configuration](#configuration) | [AI usage](#ai-usage-log) | [Architecture](ARCHITECTURE.md)
+
+![License: MIT](https://img.shields.io/badge/license-MIT-informational)
+![Rust 1.94.1+](https://img.shields.io/badge/rust-1.94.1%2B-orange)
+
+When a restaurant marks an order ready, a background worker offers it to the nearest rider who has room for it. They get 30 seconds to accept before the next rider is asked. From then on the customer can follow the rider on a live stream, and the ETA is worked out again every time the rider's phone reports a position.
+
+An order never ends up with two riders, and a rider is never given more than they can carry, even with many workers dispatching at once. [ARCHITECTURE.md](ARCHITECTURE.md) explains how.
+
+It's one Rust binary (axum, Diesel, fred) and needs Postgres and Redis.
+
+## Feature status
+
+| Feature | Status |
+|---|---|
+| JWT auth with four roles, validation, one error format | done |
+| Order lifecycle and idempotent order creation | done |
+| Rider locations in Redis GEO, offline after 60 seconds | done |
+| Queue-driven dispatch with 30-second offers | done |
+| Live status, position and ETA over Server-Sent Events | done |
+| Signed payment webhook | done, with a mock provider |
+| AI support and delay reasons | done; needs an Anthropic key, otherwise it matches keywords |
+| Dispatch race tests and simulator | done |
+| Batching, surge-aware assignment, rate limiting | done |
+| Road-based ETAs | done; needs a Mapbox token, otherwise straight lines |
+| Menu, refunds, declining an offer | not built |
+| Frontend | not built |
+
+## Quick start
+
+You'll need Docker, plus `curl`, `jq` and `openssl` for the walkthrough.
+
+```sh
+docker compose up -d --build
+```
+
+The first build takes a few minutes. After that the API is on <http://localhost:8080> and the interactive docs are at <http://localhost:8080/docs>.
+
+### Deliver your first order
+
+Create a rider, a restaurant and a customer with the test hook, which returns a token for each:
+
+```sh
+BASE=http://localhost:8080
+JSON='Content-Type: application/json'
+
+ACTORS=$(curl -s $BASE/api/eval/actors -H "$JSON" -d '{
+  "riders": 1, "restaurants": 1, "customers": 1,
+  "near": {"lat": 12.9716, "lng": 77.5946}, "rider_capacity": 2}')
+
+CUSTOMER=$(echo "$ACTORS" | jq -r '.customers[0].token')
+RESTAURANT=$(echo "$ACTORS" | jq -r '.restaurants[0].token')
+RESTAURANT_ID=$(echo "$ACTORS" | jq -r '.restaurants[0].id')
+RIDER=$(echo "$ACTORS" | jq -r '.riders[0].token')
+RIDER_ID=$(echo "$ACTORS" | jq -r '.riders[0].id')
+```
+
+Place an order as the customer, and follow it in the background:
+
+```sh
+ORDER=$(curl -s $BASE/api/orders -H "Authorization: Bearer $CUSTOMER" \
+  -H "Idempotency-Key: demo-$(date +%s)" -H "$JSON" -d '{
+    "restaurant_id": "'$RESTAURANT_ID'",
+    "items": [{"name": "Paneer Roll", "qty": 2, "price": 120}],
+    "dropoff": {"lat": 12.98, "lng": 77.60}}' | jq -r .id)
+
+curl -sN $BASE/api/orders/$ORDER/track -H "Authorization: Bearer $CUSTOMER" &
+```
+
+Pay for it by sending the webhook a payment provider would send. `whsec_local_dev` is the development secret from `.env.example`.
+
+```sh
+BODY='{"id":"evt_'$(date +%s)'","type":"payment.succeeded","data":{"order_id":"'$ORDER'","amount":240}}'
+T=$(date +%s)
+SIG=$(printf '%s.%s' "$T" "$BODY" | openssl dgst -sha256 -hmac whsec_local_dev -hex | awk '{print $NF}')
+curl -so /dev/null $BASE/api/payments/webhook -H "X-Signature: t=$T,v1=$SIG" --data-raw "$BODY"
+```
+
+Mark the food ready as the restaurant, then accept the offer as the rider:
+
+```sh
+curl -so /dev/null $BASE/api/orders/$ORDER/status -H "Authorization: Bearer $RESTAURANT" -H "$JSON" -d '{"status": "READY"}'
+sleep 1
+OFFER=$(curl -s $BASE/api/riders/$RIDER_ID/offers -H "Authorization: Bearer $RIDER" | jq -r '.offers[0].offer_id')
+curl -so /dev/null -X POST $BASE/api/riders/$RIDER_ID/offers/$OFFER/accept -H "Authorization: Bearer $RIDER"
+```
+
+Pick the food up, move, and deliver it:
+
+```sh
+curl -so /dev/null $BASE/api/orders/$ORDER/status -H "Authorization: Bearer $RIDER" -H "$JSON" -d '{"status": "PICKED_UP"}'
+curl -so /dev/null $BASE/api/riders/$RIDER_ID/location -H "Authorization: Bearer $RIDER" -H "$JSON" -d '{"lat": 12.976, "lng": 77.597}'
+curl -so /dev/null $BASE/api/orders/$ORDER/status -H "Authorization: Bearer $RIDER" -H "$JSON" -d '{"status": "DELIVERED"}'
+```
+
+The stream shows every step and closes once the order is delivered (shortened here):
+
+```
+data: {"type":"snapshot","status":"PLACED","eta_seconds":927, …}
+data: {"type":"status","status":"ACCEPTED","eta_seconds":927, …}
+data: {"type":"status","status":"READY","eta_seconds":447, …}
+data: {"type":"rider_assigned","status":"READY","eta_seconds":558, …}
+data: {"type":"status","status":"PICKED_UP","eta_seconds":188, …}
+data: {"type":"location","status":"PICKED_UP","eta_seconds":164, …}
+data: {"type":"status","status":"DELIVERED","eta_seconds":0, …}
+```
+
+## Test logins
+
+With the values in `.env.example`, the service creates one admin when it starts:
+
+| Role | Email | Password |
+|---|---|---|
+| admin | `admin@example.com` | `admin-dev-password` |
+
+Log in with `POST /api/auth/login`. For customers, restaurants and riders, `POST /api/eval/actors` returns ready-made accounts with tokens, as in the walkthrough above. You can also create your own with `POST /api/auth/register`.
+
+## Simulator
+
+The simulator moves 100 riders around a city and places 200 orders over two minutes. It then checks the results, and exits with status 1 if an order had two riders, a rider was overloaded, or the service answered with a 5xx.
+
+```sh
+export PANNIER__PAYMENTS__WEBHOOK_SECRET=whsec_local_dev   # whatever the service uses
+cargo run --release --bin simulator -- --base-url http://localhost:8080
+```
+
+Results with `--orders 300` against a release build on a laptop, with Postgres and Redis in Docker and riders who ignore one offer in ten:
+
+| Measure | Result |
+|---|---|
+| Orders assigned and delivered | 300 of 300 |
+| Orders with two riders, riders over capacity | 0 |
+| `READY` to assigned | p50 0.7s, p95 31s, p99 61s |
+| Request latency, 33,000 requests | p50 1ms, p95 5ms, p99 9ms |
+| Rider ping to the customer's stream | p50 1ms, p99 1ms |
+
+The p95 is high because of the ignored offers: each one costs the order 30 seconds before the next rider is asked.
+
+## API
+
+The full reference is served at `/docs`, and the OpenAPI document at `/openapi.json`. Tokens go in the `Authorization: Bearer <token>` header.
+
+| Route | Caller | What it does |
+|---|---|---|
+| `POST /api/auth/register`, `POST /api/auth/login` | anyone | returns `{user, token}` |
+| `GET /api/auth/me` | any user | own account |
+| `POST /api/orders` | customer | places an order |
+| `GET /api/orders/{id}` | parties to the order | order with a fresh ETA |
+| `POST /api/orders/{id}/status` | restaurant, rider, customer | `{"status": "READY"}` |
+| `GET /api/orders/{id}/track` | parties to the order | live event stream |
+| `POST /api/riders/{id}/location` | that rider | `{"lat", "lng"}` |
+| `GET /api/riders/{id}` | that rider | presence, load, route |
+| `GET /api/riders/{id}/offers` | that rider | open offers |
+| `POST /api/riders/{id}/offers/{offerId}/accept` | that rider | takes the order |
+| `POST /api/payments/webhook` | payment provider | signed event |
+| `POST /api/support/ask` | any user | `{"question", "order_id"?}` |
+| `GET /api/admin/delays?since=` | admin | late orders and their causes |
+| `GET /api/admin/surge?lat=&lng=` | admin | demand against supply around a point |
+| `POST /api/eval/actors` | anyone, when enabled | test users with tokens |
+| `GET /health`, `GET /health/ready` | anyone | liveness, readiness |
+
+Admins can call any of these. If you ask for an order that isn't yours you'll get a 404, exactly as if it didn't exist.
+
+### Errors
+
+Errors always look like this, and `code` is the field to check in your client:
+
+```json
+{"error": {"type": "conflict", "code": "ORDER_INVALID_TRANSITION", "message": "cannot move order from PLACED to DELIVERED", "details": {"from": "PLACED", "to": "DELIVERED"}, "request_id": "0193f1a0-…"}}
+```
+
+### Order lifecycle
+
+```mermaid
+stateDiagram-v2
+  [*] --> PLACED
+  PLACED --> ACCEPTED: payment succeeds
+  ACCEPTED --> READY: restaurant
+  READY --> PICKED_UP: assigned rider
+  PICKED_UP --> DELIVERED: assigned rider
+  PLACED --> CANCELLED
+  ACCEPTED --> CANCELLED
+  READY --> CANCELLED: admin only
+```
+
+Customers and restaurants can cancel until the food is `READY`. A move that isn't in the diagram is a 409, and one that belongs to somebody else's role is a 403.
+
+Setting the same status twice is a 409 too, except for `ACCEPTED`, because the payment usually gets there before the restaurant does.
+
+### Placing an order
+
+You have to send an `Idempotency-Key` header. If you're not sure a request went through, send it again with the same key and you'll get the original order back, marked with `Idempotent-Replayed: true`. Reusing a key for a different order is a 422.
+
+<details>
+<summary><b>Body fields and accepted names</b></summary>
+
+| Field | Also accepted as | Required |
+|---|---|---|
+| `restaurant_id` | `restaurantId` | yes |
+| `items[].name` | `item`, `item_id`, `id` | yes |
+| `items[].qty` | `quantity` | yes |
+| `items[].price` | `unit_price` | unless a `total` is sent |
+| `total` | `amount` | unless every item has a price; then it's their sum |
+| `dropoff` | `delivery_location`, `delivery`, `drop_location`, `location` | yes, as `{"lat", "lng"}` |
+
+You can leave out `items` if you send a `total`. We store the total as you sent it, even if the items add up to something else, since it may include a delivery fee or a discount.
+
+A missing field gets a 400, while fields we don't know are ignored.
+
+Ids look like `order_0193f1a07c1e7a529d0e3a5a0b6f2c11`, which is a prefix and a UUIDv7 without the dashes. You can also send a plain UUID.
+
+</details>
+
+### Tracking stream
+
+`GET /api/orders/{id}/track` is a Server-Sent Events stream. `EventSource` in the browser has no way to set headers, so you can pass the token as `?token=` instead.
+
+```js
+const stream = new EventSource(`${base}/api/orders/${orderId}/track?token=${token}`);
+stream.onmessage = ({ data }) => render(JSON.parse(data));
+```
+
+```
+data: {"type":"location","order_id":"…","status":"PICKED_UP","rider_id":"…","location":{"lat":12.97,"lng":77.59,"updated_at":"…"},"eta_seconds":540,"eta_at":"…","eta_source":"road","ts":"…"}
+```
+
+| `type` | Sent when |
+|---|---|
+| `snapshot` | the stream opens, or updates were missed |
+| `status` | the order's status changed |
+| `rider_assigned` | a rider accepted |
+| `rider_released` | the rider went silent before pickup, and another is being found |
+| `location` | the rider moved |
+| `rider_offline` | the rider has been silent for 60 seconds |
+
+Every event has the complete state, so you can draw the latest one and throw the rest away. Anything we don't know yet (the rider before one is assigned, for example) is `null`. The stream ends when the order is delivered or cancelled.
+
+### Payment webhook
+
+The provider signs each event with `X-Signature: t=<unix seconds>,v1=<hex>`, where `v1` is the HMAC-SHA256 of `{t}.{raw body}`. The `amount` has to match the order's `total`. Anything else is refused:
+
+| Delivery | Status | `code` |
+|---|---|---|
+| Signature missing or unreadable | 401 | `WEBHOOK_SIGNATURE_HEADER_INVALID` |
+| Forged or altered | 401 | `WEBHOOK_SIGNATURE_INVALID` |
+| Replayed (event id already applied) | 409 | `WEBHOOK_EVENT_REPLAYED` |
+| Amount differs from the total | 422 | `PAYMENT_AMOUNT_MISMATCH` |
+| Unknown order | 404 | `ORDER_NOT_FOUND` |
+
+A replayed event is never applied twice. Some providers keep retrying until they get a 2xx, and for those you can set `PANNIER__PAYMENTS__REJECT_REPLAYS=false`, which answers a replay with 200 and `"duplicate": true`. We don't check how old `t` is.
+
+### Support
+
+```sh
+curl -s $BASE/api/support/ask -H "Authorization: Bearer $CUSTOMER" -H "$JSON" -d '{"question": "Why is my order late?"}'
+```
+
+You get back an `answer` to show the customer, along with the `facts` it was based on and the lookups that ran (`tool_calls`). If you don't say which order you mean, it picks your latest unfinished one.
+
+## Configuration
+
+[`.env.example`](.env.example) has working values for local use, and Docker Compose reads it as it is. For your own values, copy it to `.env` and load that into your shell with `set -a; . ./.env; set +a` before `cargo run`.
+
+Every setting and its default is in [`config/default.toml`](config/default.toml), and you can override any of them with an environment variable named `PANNIER__SECTION__KEY`. These are the ones you're likely to need:
+
+| Variable | Required | Notes |
+|---|---|---|
+| `PANNIER__DATABASE__URL` | yes | Postgres |
+| `PANNIER__REDIS__URL` | yes | Redis |
+| `PANNIER__AUTH__JWT_SECRET` | yes | at least 32 bytes |
+| `PANNIER__PAYMENTS__WEBHOOK_SECRET` | yes | shared with the payment provider, who signs events with it |
+| `PANNIER__EVAL__ENABLED` | no | `true` gives test accounts to anyone; keep it off in production |
+| `PANNIER__AUTH__ADMIN_EMAIL`, `PANNIER__AUTH__ADMIN_PASSWORD` | no | creates an admin at startup |
+| `PANNIER__LLM__API_KEY`, `PANNIER__LLM__MODEL` | no | an Anthropic key and a Claude model such as `claude-haiku-5-5` |
+| `PANNIER__ROUTING__MAPBOX_TOKEN` | no | ETAs along real roads with traffic, instead of straight lines |
+| `PANNIER__PAYMENTS__AUTO_ACCEPT` | no | `false` makes restaurants accept paid orders by hand |
+| `PANNIER__SERVER__ROLE` | no | `all`, `api` or `worker` |
+| `PANNIER__SERVER__CLIENT_IP_HEADER` | no | header your proxy overwrites with the client's IP |
+| `PANNIER__LOG__FORMAT` | no | `pretty` or `json`; `RUST_LOG` sets the level |
+
+## Deployment
+
+Build the `Dockerfile`, point it at a Postgres and a Redis, and set the required variables from the table above. The health check is `/health/ready`.
+
+## Development
+
+Run Postgres and Redis in Docker, and the service with Cargo (Rust 1.94.1 or newer):
+
+```sh
+docker compose stop app                   # frees port 8080 after the quick start
+docker compose up -d postgres redis       # Postgres on 5433, Redis on 6380
+set -a; . ./.env.example; set +a
+cargo run --release
+```
+
+The tests need both databases running, since most of them start a real copy of the service:
+
+```sh
+export DATABASE_URL=postgres://pannier:pannier@localhost:5433/pannier
+export TEST_REDIS_URL=redis://localhost:6380
+cargo test
+```
+
+CI also runs `cargo fmt --check` and `cargo clippy --all-targets --locked -- -D warnings`.
+
+Read [ARCHITECTURE.md](ARCHITECTURE.md) before changing anything around dispatch.
+
+
+## AI usage log
+
+We made the architecture decisions ourselves and talked the trade-offs through with Claude before coding. AI agents then wrote most of the code, tests and docs from those decisions. For coding we used Claude Opus 5.6 and GPT-6.1 Sol, in Oh My Pi.
+
+### Architecture decisions
+
+| Decision | Why |
+|---|---|
+| Postgres has the final say on who gets an order | Row locks and unique indexes prevent double assignment even if Redis fails or loses its data |
+| Dispatch runs from a queue, fed by a due time saved with the order | A crashed worker can't lose an order, because it becomes due again |
+| Rider locations stay in Redis GEO | Pings are the most frequent write and only the latest one matters |
+| Riders' offer polls check Redis before Postgres | Nearly every poll finds nothing, so the database is spared |
+| Tracking uses Server-Sent Events | Updates only go one way, and browsers support it without a library |
+| The support model picks lookups but never writes the answer | It can't tell a customer something that isn't true |
+| ETAs use a routing service, with straight lines as a fallback | Road times are better, but an outage shouldn't remove the ETA |
+
+### How we used AI
+
+| Stage | What AI did |
+|---|---|
+| Design | Compared options and questioned our choices |
+| Coding | Wrote the service, the simulator and the tests |
+| Review | Checked the code against the requirements; we chose which findings to fix, such as orders stuck with silent riders and free riders being skipped |
+| Docs | Drafted this README and `ARCHITECTURE.md`, which we then cut down and corrected |
+
+The running service also uses Claude, but only to work out what a support question is asking.
+
+## License
+
+[MIT](LICENSE)
