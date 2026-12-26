@@ -1,0 +1,35 @@
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: pannier
+      POSTGRES_PASSWORD: pannier
+      POSTGRES_DB: pannier
+    ports: ["5433:5432"]
+    # The integration tests open a pool per test, each on its own database.
+    command: ["postgres", "-c", "max_connections=500"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pannier"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:8
+    ports: ["6380:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  app:
+    build: .
+    env_file: .env.example
+    environment:
+      PANNIER__DATABASE__URL: postgres://pannier:pannier@postgres:5432/pannier
+      PANNIER__REDIS__URL: redis://redis:6379
+    ports: ["8080:8080"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
