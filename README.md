@@ -464,9 +464,13 @@ You get back an `answer` to show the customer, along with the `facts` it was bas
 
 ## Configuration
 
-[`.env.example`](.env.example) has working values for local use, and Docker Compose reads it as it is. For your own values, copy it to `.env` and load that into your shell with `set -a; . ./.env; set +a` before `cargo run`.
+Copy the sample file and fill in your values:
 
-Every setting and its default is in [`config/default.toml`](config/default.toml), and you can override any of them with an environment variable named `PANNIER__SECTION__KEY`. These are the ones you're likely to need:
+```sh
+cp .env.example .env
+```
+
+All settings and their defaults are in [`config/default.toml`](config/default.toml). Override any of them with `PANNIER__SECTION__KEY`:
 
 | Variable | Required | Notes |
 |---|---|---|

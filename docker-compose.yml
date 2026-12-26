@@ -25,7 +25,11 @@ services:
 
   app:
     build: .
-    env_file: .env.example
+    # Your own .env, if there is one, wins over the example values.
+    env_file:
+      - .env.example
+      - path: .env
+        required: false
     environment:
       PANNIER__DATABASE__URL: postgres://pannier:pannier@postgres:5432/pannier
       PANNIER__REDIS__URL: redis://redis:6379
