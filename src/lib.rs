@@ -10,6 +10,7 @@ pub mod errors;
 pub mod redis;
 pub mod routes;
 pub mod settings;
+pub mod simulator;
 pub mod state;
 pub mod telemetry;
 pub mod types;
@@ -59,6 +60,9 @@ async fn seed_admin(settings: &Settings, db: &Db) -> AppResult<()> {
 /// Runs the configured role on an open listener until `state.cancel` fires.
 pub async fn serve(state: AppState, listener: TcpListener) -> AppResult<()> {
     let role = state.settings.server.role;
+    if let Ok(address) = listener.local_addr() {
+        state.simulations.listening_on(address.port());
+    }
     let mut workers = workers::spawn(&state, role).await?;
     let router = routes::build(&state, role)?;
     tracing::info!(address = ?listener.local_addr().ok(), ?role, "listening");

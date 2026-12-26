@@ -4,7 +4,7 @@ import { useEffect, useRef } from "react";
 
 import type { LatLng } from "../api/types";
 
-export type PinKind = "restaurant" | "door" | "rider" | "point";
+export type PinKind = "restaurant" | "door" | "rider" | "point" | "dot";
 
 export interface Pin {
   id: string;
@@ -44,14 +44,17 @@ const GLYPH: Record<PinKind, string> = {
   rider:
     '<circle cx="6" cy="16.5" r="3.2"/><circle cx="18" cy="16.5" r="3.2"/><path d="m6 16.5 3.5-7H15l3 7M9.5 9.5 12 16.5M13.5 6.5H16"/>',
   point: '<circle cx="12" cy="12" r="4"/>',
+  // One of many: only its colour and place matter.
+  dot: "",
 };
 
 function icon(kind: PinKind, label: string): L.DivIcon {
+  const size = kind === "dot" ? 14 : 36;
   return L.divIcon({
     className: "",
     html: `<span class="pin pin--${kind}" title="${label.replace(/"/g, "&quot;")}"><svg viewBox="0 0 24 24" aria-hidden="true">${GLYPH[kind]}</svg></span>`,
-    iconSize: [36, 36],
-    iconAnchor: [18, 18],
+    iconSize: [size, size],
+    iconAnchor: [size / 2, size / 2],
   });
 }
 

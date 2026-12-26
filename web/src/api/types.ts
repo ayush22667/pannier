@@ -152,6 +152,25 @@ export interface Surge {
   multiplier: number;
 }
 
+export interface SimulationRun {
+  status: "running" | "passed" | "failed";
+  started_at: string;
+  /** Orders the run places in total. */
+  orders: number;
+  created: number;
+  paid: number;
+  ready: number;
+  accepted: number;
+  delivered: number;
+  violations: number;
+  server_errors: number;
+  /** Seconds from ready to a rider. Known once the run has ended. */
+  wait_p50_secs: number | null;
+  wait_p95_secs: number | null;
+  riders: { id: string; location: LatLng }[];
+  report: string | null;
+}
+
 export interface EvalActor {
   id: string;
   token: string;

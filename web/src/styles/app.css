@@ -1236,6 +1236,13 @@ a.row:hover {
   margin: 0;
 }
 
+.report {
+  max-height: 18rem;
+  margin: var(--gap-2) 0 0;
+  overflow: auto;
+  font-size: 0.72rem;
+}
+
 .facts dt {
   color: var(--ink-soft);
   font-size: var(--step--1);
@@ -1290,6 +1297,13 @@ a.row:hover {
   stroke-width: 1.8;
   stroke-linecap: round;
   stroke-linejoin: round;
+}
+
+.pin--dot {
+  width: 14px;
+  height: 14px;
+  border-width: 2px;
+  background: var(--lane);
 }
 
 .pin--restaurant {

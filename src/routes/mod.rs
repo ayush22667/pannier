@@ -64,7 +64,9 @@ pub fn build(state: &AppState, role: ProcessRole) -> AppResult<Router> {
             .routes(routes!(admin::delays))
             .routes(routes!(admin::surge));
         if state.settings.eval.enabled {
-            timed = timed.routes(routes!(eval::create_actors));
+            timed = timed
+                .routes(routes!(eval::create_actors))
+                .routes(routes!(admin::simulation, admin::start_simulation));
         }
     }
     let mut all = timed.route_layer(from_fn_with_state(state.clone(), middleware::timeout));

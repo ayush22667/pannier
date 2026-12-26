@@ -14,6 +14,7 @@ import type {
   RoadPath,
   Role,
   Session,
+  SimulationRun,
   SupportAnswer,
   Surge,
   User,
@@ -95,6 +96,13 @@ export const admin = {
 
   surge: (token: string, at: LatLng) =>
     request<Surge>(`/api/admin/surge?lat=${at.lat}&lng=${at.lng}`, { token }),
+
+  /** The latest simulation. Only there when the service runs with its eval flag on. */
+  simulation: (token: string) =>
+    request<{ run: SimulationRun | null }>("/api/admin/simulation", { token }).then((reply) => reply.run),
+
+  startSimulation: (token: string) =>
+    request<{ run: SimulationRun }>("/api/admin/simulation", { token, method: "POST" }).then((reply) => reply.run),
 };
 
 export const payments = {

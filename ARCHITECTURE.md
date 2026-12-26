@@ -57,7 +57,7 @@ Calls go downwards: `routes/` and `workers/` call `core/`, which calls `db/` and
 | `auth/` | tokens, passwords and the `AuthUser` extractor |
 | `types/` | ids, money, coordinates and the status enums |
 | `settings.rs` | configuration |
-| `bin/simulator.rs` | the load generator, which only uses the public API |
+| `simulator.rs` | the load generator, which only uses the public API |
 
 The web app is a separate program in `web/` (React and TypeScript). Like the simulator, it only uses the public API, and the service's one concession to it is `routes/web.rs`, which serves its built files.
 

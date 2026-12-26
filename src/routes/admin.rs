@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use axum::{Json, extract::State};
+use axum::{Json, extract::State, http::StatusCode};
 use chrono::{DateTime, Utc};
 use futures::future::join_all;
 use serde::{Deserialize, Serialize};
@@ -10,9 +10,14 @@ use validator::Validate;
 use super::extract::ValidatedQuery;
 use crate::{
     auth::AuthUser,
-    core::{delay, surge, tracking},
+    core::{
+        delay,
+        simulation::{self, Run},
+        surge, tracking,
+    },
     db::orders,
     errors::{AppError, ErrorResponse},
+    simulator::percentile,
     state::AppState,
     types::{DelayReason, LatLng, OrderId, OrderStatus, Role},
 };
@@ -87,6 +92,127 @@ pub async fn delays(
             .collect(),
         late_active,
     }))
+}
+
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum SimulationStatus {
+    Running,
+    /// Every order had one rider, nobody was overloaded, and nothing answered 5xx.
+    Passed,
+    Failed,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct SimulatedRider {
+    id: String,
+    location: LatLng,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct SimulationRun {
+    status: SimulationStatus,
+    started_at: DateTime<Utc>,
+    /// Orders this run places in total.
+    orders: usize,
+    created: u64,
+    paid: u64,
+    ready: u64,
+    /// Offers riders accepted.
+    accepted: u64,
+    delivered: u64,
+    /// Orders with two riders, riders over capacity, and disagreements with the service.
+    violations: usize,
+    server_errors: u64,
+    /// Seconds from `READY` to a rider, for half of the orders. Known at the end.
+    wait_p50_secs: Option<f64>,
+    /// The same, for 95 of 100 orders.
+    wait_p95_secs: Option<f64>,
+    /// Where each rider last reported being.
+    riders: Vec<SimulatedRider>,
+    /// The simulator's own report, or why it could not run. `null` while it runs.
+    report: Option<String>,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct SimulationView {
+    /// `null` until one is started.
+    run: Option<SimulationRun>,
+}
+
+impl From<&Run> for SimulationRun {
+    fn from(run: &Run) -> Self {
+        let progress = run.world.progress();
+        let (status, waits, report) = match run.outcome.get() {
+            None => (SimulationStatus::Running, None, None),
+            Some(Ok(outcome)) => (
+                if outcome.passed {
+                    SimulationStatus::Passed
+                } else {
+                    SimulationStatus::Failed
+                },
+                Some(&outcome.waits).filter(|waits| !waits.is_empty()),
+                Some(outcome.report.clone()),
+            ),
+            Some(Err(error)) => (SimulationStatus::Failed, None, Some(error.clone())),
+        };
+        Self {
+            status,
+            started_at: run.started_at,
+            orders: run.world.args.orders,
+            created: progress.created,
+            paid: progress.paid,
+            ready: progress.ready,
+            accepted: progress.accepted,
+            delivered: progress.delivered,
+            violations: progress.violations,
+            server_errors: progress.server_errors,
+            wait_p50_secs: waits.map(|waits| percentile(waits, 50)),
+            wait_p95_secs: waits.map(|waits| percentile(waits, 95)),
+            riders: progress
+                .riders
+                .into_iter()
+                .map(|(id, location)| SimulatedRider { id, location })
+                .collect(),
+            report,
+        }
+    }
+}
+
+/// The latest simulation, live while it runs.
+#[utoipa::path(get, path = "/api/admin/simulation", tag = "admin", security(("bearer" = [])), responses(
+    (status = 200, body = SimulationView),
+    (status = 403, body = ErrorResponse),
+))]
+pub async fn simulation(
+    State(state): State<AppState>,
+    caller: AuthUser,
+) -> Result<Json<SimulationView>, AppError> {
+    caller.require(Role::Admin)?;
+    let run = state.simulations.latest();
+    Ok(Json(SimulationView {
+        run: run.as_deref().map(Into::into),
+    }))
+}
+
+/// Start a simulation: 100 moving riders and 200 orders over two minutes, in a city of its own.
+#[utoipa::path(post, path = "/api/admin/simulation", tag = "admin", security(("bearer" = [])), responses(
+    (status = 202, body = SimulationView),
+    (status = 403, body = ErrorResponse),
+    (status = 409, description = "`SIMULATION_RUNNING`", body = ErrorResponse),
+))]
+pub async fn start_simulation(
+    State(state): State<AppState>,
+    caller: AuthUser,
+) -> Result<(StatusCode, Json<SimulationView>), AppError> {
+    caller.require(Role::Admin)?;
+    let run = simulation::start(&state)?;
+    Ok((
+        StatusCode::ACCEPTED,
+        Json(SimulationView {
+            run: Some(run.as_ref().into()),
+        }),
+    ))
 }
 
 #[derive(Serialize, ToSchema)]

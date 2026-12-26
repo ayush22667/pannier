@@ -73,6 +73,8 @@ pub enum ApiError {
     EmailTaken,
     #[error("this event was already received, and was not applied again")]
     WebhookEventReplayed,
+    #[error("a simulation is already running")]
+    SimulationRunning,
 
     #[error("the request body is too large")]
     PayloadTooLarge,
@@ -140,6 +142,7 @@ impl ApiError {
             Self::RiderAtCapacity => (StatusCode::CONFLICT, "RIDER_AT_CAPACITY"),
             Self::EmailTaken => (StatusCode::CONFLICT, "EMAIL_TAKEN"),
             Self::WebhookEventReplayed => (StatusCode::CONFLICT, "WEBHOOK_EVENT_REPLAYED"),
+            Self::SimulationRunning => (StatusCode::CONFLICT, "SIMULATION_RUNNING"),
             Self::PayloadTooLarge => (StatusCode::PAYLOAD_TOO_LARGE, "PAYLOAD_TOO_LARGE"),
             Self::ValidationFailed(_) => (StatusCode::BAD_REQUEST, "VALIDATION_FAILED"),
             Self::IdempotencyKeyReused => {

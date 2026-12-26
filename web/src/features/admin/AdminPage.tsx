@@ -9,6 +9,7 @@ import { useAccount } from "../../session/SessionContext";
 import { MapView, type Pin } from "../../ui/MapView";
 import { Empty, Field, Problem } from "../../ui/parts";
 import { useCoveredLeft } from "../../ui/useCoveredLeft";
+import { SimulationPanel, useSimulation } from "./Simulation";
 
 /** Where the map looks until an area is picked. */
 const START = { lat: 12.9716, lng: 77.5946 };
@@ -30,6 +31,8 @@ export function AdminPage() {
   const coveredLeft = useCoveredLeft();
   const [hours, setHours] = useState(24);
   const [probe, setProbe] = useState<LatLng | null>(null);
+  const simulation = useSimulation();
+  const run = simulation.data;
 
   // Rounded to the minute so the query key stays the same between refetches.
   const since = useMemo(() => new Date(Math.floor(Date.now() / 60_000) * 60_000 - hours * 3_600_000), [hours]);
@@ -47,12 +50,21 @@ export function AdminPage() {
 
   const reasons = Object.entries(delays.data?.by_reason ?? {}).sort((a, b) => b[1] - a[1]);
   const delivered = reasons.reduce((sum, [, count]) => sum + count, 0);
-  const pins: Pin[] = probe ? [{ id: "probe", at: probe, kind: "point", label: "Measured here" }] : [];
+  // The simulation has a city of its own, so the map shows one or the other.
+  const pins = useMemo<Pin[]>(() => {
+    if (run?.status === "running") {
+      return run.riders
+        .map((rider) => ({ id: rider.id, at: rider.location, kind: "dot" as const, label: "Simulated rider" }))
+        .sort((a, b) => a.id.localeCompare(b.id));
+    }
+    return probe ? [{ id: "probe", at: probe, kind: "point", label: "Measured here" }] : [];
+  }, [run, probe]);
 
   return (
     <div className="split">
       <div className="split__side stack">
         <h1>Operations</h1>
+        <SimulationPanel simulation={simulation} />
         <Field label="Deliveries from">
           <select value={hours} onChange={(e) => setHours(Number(e.target.value))}>
             {WINDOWS.map((option) => (

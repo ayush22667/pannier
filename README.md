@@ -312,6 +312,10 @@ curl --request POST https://pannier-staging.up.railway.app/api/eval/actors \
 
 The simulator moves 100 riders around a city and places 200 orders over two minutes. It then checks the results, and exits with status 1 if an order had two riders, a rider was overloaded, or the service answered with a 5xx.
 
+You can run it from the [live app](https://pannier-staging.up.railway.app): sign in with the [admin login](#test-logins) and click **Run simulation**. The map shows the riders moving, and the report appears at the end.
+
+To run it from the command line:
+
 ```sh
 export PANNIER__PAYMENTS__WEBHOOK_SECRET=whsec_aiopen_r2_test   # whatever the service uses
 cargo run --release --bin simulator -- --base-url http://localhost:8080
@@ -352,6 +356,8 @@ The full reference is served at `/docs`, and the OpenAPI document at `/openapi.j
 | `POST /api/support/ask` | any user | `{"question", "order_id"?}` |
 | `GET /api/admin/delays?since=` | admin | late orders and their causes |
 | `GET /api/admin/surge?lat=&lng=` | admin | demand against supply around a point |
+| `POST /api/admin/simulation` | admin, when test accounts are enabled | starts the simulator |
+| `GET /api/admin/simulation` | admin, when test accounts are enabled | its progress and result |
 | `POST /api/eval/actors` | anyone, when enabled | test users with tokens |
 | `GET /health`, `GET /health/ready` | anyone | liveness, readiness |
 

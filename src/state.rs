@@ -6,6 +6,7 @@ use crate::{
     auth::JwtKeys,
     core::{
         routing::RoadEngine,
+        simulation::Simulations,
         support::llm::{Claude, LlmClient},
     },
     db::Db,
@@ -25,6 +26,7 @@ pub struct AppState {
     pub llm: Option<Arc<dyn LlmClient>>,
     /// `None` when no Mapbox token is configured; arrival times then use straight lines.
     pub road_engine: Option<Arc<RoadEngine>>,
+    pub simulations: Arc<Simulations>,
     /// Cancelled once, at shutdown. Ends SSE streams and worker loops.
     pub cancel: CancellationToken,
 }
@@ -38,6 +40,7 @@ impl AppState {
             llm: Claude::from_settings(&settings.llm)?
                 .map(|client| Arc::new(client) as Arc<dyn LlmClient>),
             road_engine: RoadEngine::from_settings(&settings.routing)?.map(Arc::new),
+            simulations: Arc::default(),
             cancel: CancellationToken::new(),
             db,
             settings: Arc::new(settings),

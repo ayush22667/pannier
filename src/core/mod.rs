@@ -11,6 +11,7 @@ pub mod orders;
 pub mod payments;
 pub mod routing;
 pub mod scoring;
+pub mod simulation;
 pub mod state_machine;
 pub mod support;
 pub mod surge;
