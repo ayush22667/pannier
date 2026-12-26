@@ -2,7 +2,7 @@
 
 A food delivery service: it takes orders, finds a rider for each one, and shows customers where their food is. This repo has the backend and a web app that runs on it.
 
-**Running live at <https://pannier-production.up.railway.app>**, with the API docs at [`/docs`](https://pannier-production.up.railway.app/docs).
+**Running live at <https://pannier-staging.up.railway.app>**, with the API docs at [`/docs`](https://pannier-staging.up.railway.app/docs).
 
 [Quick start](#quick-start) | [Try out the API](#try-out-the-api) | [Web app](#web-app) | [Test logins](#test-logins) | [Feature status](#feature-status) | [API](#api) | [Configuration](#configuration) | [Deployment](#deployment) | [AI usage](#ai-usage-log) | [Architecture](ARCHITECTURE.md)
 
@@ -90,7 +90,7 @@ You need [Rust](https://rustup.rs) 1.94.1 or newer, Postgres 14 or newer, and Re
 
 These steps take one order from checkout to the door. Replace the values in `<ANGLE_BRACKETS>` with the ones you get back. Responses are shortened.
 
-The commands call the live deployment, at `https://pannier-production.up.railway.app`. To run them against a service on your own machine, replace that address with `http://localhost:8080`.
+The commands call the live deployment, at `https://pannier-staging.up.railway.app`. To run them against a service on your own machine, replace that address with `http://localhost:8080`.
 
 An email address can be registered once, so on the live deployment use addresses of your own in step 1.
 
@@ -99,7 +99,7 @@ An email address can be registered once, so on the live deployment use addresses
 Register a customer:
 
 ```sh
-curl --request POST https://pannier-production.up.railway.app/api/auth/register \
+curl --request POST https://pannier-staging.up.railway.app/api/auth/register \
   --header 'Content-Type: application/json' \
   --data '{
     "email": "customer@example.com",
@@ -119,7 +119,7 @@ curl --request POST https://pannier-production.up.railway.app/api/auth/register 
 Use the `token` for that user's requests. A restaurant also needs a location:
 
 ```sh
-curl --request POST https://pannier-production.up.railway.app/api/auth/register \
+curl --request POST https://pannier-staging.up.railway.app/api/auth/register \
   --header 'Content-Type: application/json' \
   --data '{
     "email": "restaurant@example.com",
@@ -133,7 +133,7 @@ curl --request POST https://pannier-production.up.railway.app/api/auth/register 
 And a rider needs a capacity, which is how many orders they can carry at once:
 
 ```sh
-curl --request POST https://pannier-production.up.railway.app/api/auth/register \
+curl --request POST https://pannier-staging.up.railway.app/api/auth/register \
   --header 'Content-Type: application/json' \
   --data '{
     "email": "rider@example.com",
@@ -149,7 +149,7 @@ curl --request POST https://pannier-production.up.railway.app/api/auth/register 
 A real rider app sends this every 5 seconds, and a rider who is silent for 60 seconds goes offline. Send it again if you pause between steps, until the food is picked up.
 
 ```sh
-curl --request POST https://pannier-production.up.railway.app/api/riders/<RIDER_ID>/location \
+curl --request POST https://pannier-staging.up.railway.app/api/riders/<RIDER_ID>/location \
   --header 'Authorization: Bearer <RIDER_TOKEN>' \
   --header 'Content-Type: application/json' \
   --data '{ "lat": 12.9730, "lng": 77.5950 }'
@@ -158,7 +158,7 @@ curl --request POST https://pannier-production.up.railway.app/api/riders/<RIDER_
 ### 3. Place an order
 
 ```sh
-curl --request POST https://pannier-production.up.railway.app/api/orders \
+curl --request POST https://pannier-staging.up.railway.app/api/orders \
   --header 'Authorization: Bearer <CUSTOMER_TOKEN>' \
   --header 'Idempotency-Key: first-order' \
   --header 'Content-Type: application/json' \
@@ -182,7 +182,7 @@ curl --request POST https://pannier-production.up.railway.app/api/orders \
 To watch it live, open the tracking stream in a second terminal:
 
 ```sh
-curl --no-buffer https://pannier-production.up.railway.app/api/orders/<ORDER_ID>/track \
+curl --no-buffer https://pannier-staging.up.railway.app/api/orders/<ORDER_ID>/track \
   --header 'Authorization: Bearer <CUSTOMER_TOKEN>'
 ```
 
@@ -195,7 +195,7 @@ BODY='{"id":"evt_<ORDER_ID>","type":"payment.succeeded","data":{"order_id":"<ORD
 TIMESTAMP=$(date +%s)
 SIGNATURE=$(printf '%s.%s' "$TIMESTAMP" "$BODY" | openssl dgst -sha256 -hmac 'whsec_aiopen_r2_test' -hex | awk '{print $NF}')
 
-curl --request POST https://pannier-production.up.railway.app/api/payments/webhook \
+curl --request POST https://pannier-staging.up.railway.app/api/payments/webhook \
   --header "X-Signature: t=$TIMESTAMP,v1=$SIGNATURE" \
   --data-raw "$BODY"
 ```
@@ -209,7 +209,7 @@ The order is now `ACCEPTED`.
 ### 5. Mark the food ready
 
 ```sh
-curl --request POST https://pannier-production.up.railway.app/api/orders/<ORDER_ID>/status \
+curl --request POST https://pannier-staging.up.railway.app/api/orders/<ORDER_ID>/status \
   --header 'Authorization: Bearer <RESTAURANT_TOKEN>' \
   --header 'Content-Type: application/json' \
   --data '{ "status": "READY" }'
@@ -222,7 +222,7 @@ This queues the order for dispatch.
 The rider is offered the order within a second or so:
 
 ```sh
-curl https://pannier-production.up.railway.app/api/riders/<RIDER_ID>/offers \
+curl https://pannier-staging.up.railway.app/api/riders/<RIDER_ID>/offers \
   --header 'Authorization: Bearer <RIDER_TOKEN>'
 ```
 
@@ -237,7 +237,7 @@ curl https://pannier-production.up.railway.app/api/riders/<RIDER_ID>/offers \
 They have 30 seconds to accept it:
 
 ```sh
-curl --request POST https://pannier-production.up.railway.app/api/riders/<RIDER_ID>/offers/<OFFER_ID>/accept \
+curl --request POST https://pannier-staging.up.railway.app/api/riders/<RIDER_ID>/offers/<OFFER_ID>/accept \
   --header 'Authorization: Bearer <RIDER_TOKEN>'
 ```
 
@@ -246,7 +246,7 @@ curl --request POST https://pannier-production.up.railway.app/api/riders/<RIDER_
 Set `PICKED_UP`, and then send the same request with `DELIVERED`:
 
 ```sh
-curl --request POST https://pannier-production.up.railway.app/api/orders/<ORDER_ID>/status \
+curl --request POST https://pannier-staging.up.railway.app/api/orders/<ORDER_ID>/status \
   --header 'Authorization: Bearer <RIDER_TOKEN>' \
   --header 'Content-Type: application/json' \
   --data '{ "status": "PICKED_UP" }'
@@ -264,7 +264,7 @@ data: {"type":"status","status":"DELIVERED", …}
 
 ## Web app
 
-There's a web app in [`web/`](web) for all four roles. With Docker it's already running: open <http://localhost:8080>.
+There's a web app in [`web/`](web) for all four roles. Open it at <https://pannier-staging.up.railway.app>, or at <http://localhost:8080> if you started it with Docker.
 
 The quickest way in is **Set up test city** on the first page. It creates a customer, two restaurants and three riders, and signs you in as the customer:
 
@@ -290,16 +290,16 @@ To work on the app itself, run `npm run dev` in `web/`. It serves the app on por
 
 ## Test logins
 
-With the values in `.env.example`, the service creates one admin when it starts:
+To log in on the [live app](https://pannier-staging.up.railway.app), use:
 
 | Role | Email | Password |
 |---|---|---|
 | admin | `admin@example.com` | `admin-dev-password` |
 
-Log in with `POST /api/auth/login`. The live deployment has a different admin password. Register customers, restaurants and riders as shown above. To create many at once for a test, use `POST /api/eval/actors`, which returns a token for each:
+The same login works for `POST /api/auth/login`. Register customers, restaurants and riders as shown above. To create many at once for a test, use `POST /api/eval/actors`, which returns a token for each:
 
 ```sh
-curl --request POST https://pannier-production.up.railway.app/api/eval/actors \
+curl --request POST https://pannier-staging.up.railway.app/api/eval/actors \
   --header 'Content-Type: application/json' \
   --data '{
     "riders": 5, "restaurants": 1, "customers": 2,
@@ -448,7 +448,7 @@ A replayed event is never applied twice. Some providers keep retrying until they
 ### Support
 
 ```sh
-curl --request POST https://pannier-production.up.railway.app/api/support/ask \
+curl --request POST https://pannier-staging.up.railway.app/api/support/ask \
   --header 'Authorization: Bearer <CUSTOMER_TOKEN>' \
   --header 'Content-Type: application/json' \
   --data '{ "question": "Why is my order late?" }'
