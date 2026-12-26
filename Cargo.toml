@@ -1,0 +1,84 @@
+[package]
+name = "pannier"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.94.1"
+description = "Food delivery backend: queue-driven rider dispatch and live order tracking"
+license = "MIT"
+default-run = "pannier"
+
+[lib]
+name = "pannier"
+
+[[bin]]
+name = "pannier"
+path = "src/main.rs"
+
+[[bin]]
+name = "simulator"
+path = "src/bin/simulator.rs"
+
+[dependencies]
+anthropic = "0.5.0"
+argon2 = "0.6"
+async-stream = "0.3"
+axum = "0.8"
+chrono = { version = "0.4", features = ["serde"] }
+clap = { version = "4", features = ["derive", "env"] }
+config = { version = "0.15", default-features = false, features = ["toml"] }
+diesel = { version = "2.4", features = ["postgres_backend", "chrono", "uuid", "serde_json", "64-column-tables"] }
+diesel-async = { version = "0.10", features = ["postgres", "bb8", "migrations"] }
+diesel_migrations = "2.4"
+error-stack = "0.8"
+fred = { version = "10", features = ["i-all", "subscriber-client", "enable-rustls-ring"] }
+futures = "0.3"
+hex = "0.4"
+hmac = "0.13"
+jsonwebtoken = { version = "12", default-features = false, features = ["rust_crypto"] }
+rand = "0.10"
+reqwest = { version = "0.13", default-features = false, features = ["json", "rustls", "stream"] }
+rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", "std", "tls12"] }
+rustls-native-certs = "0.8"
+secrecy = { version = "0.10", features = ["serde"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11"
+thiserror = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal", "time", "sync", "net"] }
+tokio-postgres = "0.7"
+tokio-postgres-rustls = "0.14"
+tokio-util = { version = "0.7", features = ["rt"] }
+tower = { version = "0.5", features = ["util"] }
+tower-http = { version = "0.7", features = ["cors", "catch-panic"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["json", "env-filter"] }
+utoipa = { version = "6", features = ["uuid", "chrono", "axum_extras"] }
+utoipa-axum = "0.3"
+utoipa-swagger-ui = { version = "10", features = ["axum", "vendored"] }
+uuid = { version = "1.30", features = ["v7", "serde"] }
+validator = { version = "0.21", features = ["derive"] }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
+
+[lints.rust]
+unsafe_code = "forbid"
+rust_2018_idioms = { level = "warn", priority = -1 }
+unused_qualifications = "warn"
+
+[lints.clippy]
+cloned_instead_of_copied = "warn"
+dbg_macro = "warn"
+expect_used = "warn"
+fn_params_excessive_bools = "warn"
+indexing_slicing = "warn"
+large_futures = "warn"
+panic = "warn"
+print_stderr = "warn"
+print_stdout = "warn"
+todo = "warn"
+unimplemented = "warn"
+unwrap_used = "warn"
+use_self = "warn"
