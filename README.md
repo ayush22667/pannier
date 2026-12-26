@@ -187,7 +187,7 @@ In production the payment provider sends this webhook. Locally you sign it yours
 ```sh
 BODY='{"id":"evt_1","type":"payment.succeeded","data":{"order_id":"<ORDER_ID>","amount":240}}'
 TIMESTAMP=$(date +%s)
-SIGNATURE=$(printf '%s.%s' "$TIMESTAMP" "$BODY" | openssl dgst -sha256 -hmac 'whsec_local_dev' -hex | awk '{print $NF}')
+SIGNATURE=$(printf '%s.%s' "$TIMESTAMP" "$BODY" | openssl dgst -sha256 -hmac 'whsec_aiopen_r2_test' -hex | awk '{print $NF}')
 
 curl --request POST http://localhost:8080/api/payments/webhook \
   --header "X-Signature: t=$TIMESTAMP,v1=$SIGNATURE" \
@@ -281,7 +281,7 @@ curl --request POST http://localhost:8080/api/eval/actors \
 The simulator moves 100 riders around a city and places 200 orders over two minutes. It then checks the results, and exits with status 1 if an order had two riders, a rider was overloaded, or the service answered with a 5xx.
 
 ```sh
-export PANNIER__PAYMENTS__WEBHOOK_SECRET=whsec_local_dev   # whatever the service uses
+export PANNIER__PAYMENTS__WEBHOOK_SECRET=whsec_aiopen_r2_test   # whatever the service uses
 cargo run --release --bin simulator -- --base-url http://localhost:8080
 ```
 
