@@ -16,6 +16,10 @@ use tokio::net::TcpListener;
 /// Every leg takes this long, whatever the distance.
 const LEG_SECS: i64 = 1_000;
 
+/// The road every route follows, as GeoJSON has it: longitude first. It bends, so it cannot
+/// be mistaken for the straight line between two stops.
+const ROAD: [[f64; 2]; 3] = [[77.5946, 12.9716], [77.5990, 12.9720], [77.5992, 12.9760]];
+
 /// A routing engine that answers as told and remembers what it was asked.
 #[derive(Clone)]
 struct Engine {
@@ -70,8 +74,15 @@ async fn route(
         Answer::Legs => {
             let legs = uri.path().matches(';').count();
             let legs = vec![json!({"duration": LEG_SECS, "distance": 1}); legs];
-            let route = json!({"code": "Ok", "routes": [{"legs": legs}]});
-            (StatusCode::OK, Json(route))
+            let mut route = json!({"legs": legs});
+            // The road's shape comes only when it is asked for, as with the real engine.
+            if uri.query().is_some_and(|q| q.contains("overview=full")) {
+                route["geometry"] = json!({"type": "LineString", "coordinates": ROAD});
+            }
+            (
+                StatusCode::OK,
+                Json(json!({"code": "Ok", "routes": [route]})),
+            )
         }
         Answer::NoSegment => {
             let refusal = json!({"code": "NoSegment", "message": "no road near"});
@@ -154,4 +165,57 @@ async fn without_an_engine_the_straight_line_is_used() {
     let actors = app.actors(0, 1, 1, 2).await;
     let order = place(&app, &actors, 500.0).await;
     assert_eq!(order["eta_source"], "straight_line");
+
+    // The line to draw then only joins the restaurant and the door.
+    let path = format!("/api/orders/{}/route", order["id"].as_str().unwrap());
+    let line = app.get(&path, &actors.customers[0].token).await.expect(200);
+    assert_eq!(line["source"], "straight_line");
+    assert_eq!(line["points"], json!([order["pickup"], order["dropoff"]]));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_line_to_draw_follows_the_road_and_is_cached() {
+    let engine = Engine::start(Answer::Legs).await;
+    let (app, actors) = spawn(&engine).await;
+    let order = place(&app, &actors, 500.0).await;
+    let customer = &actors.customers[0].token;
+    let path = format!("/api/orders/{}/route", order["id"].as_str().unwrap());
+    let asked_for_times = engine.asked().len();
+
+    let line = app.get(&path, customer).await.expect(200);
+    assert_eq!(line["source"], "road");
+    let road: Vec<Value> = ROAD
+        .iter()
+        .map(|[lng, lat]| json!({"lat": lat, "lng": lng}))
+        .collect();
+    assert_eq!(line["points"], json!(road));
+
+    // Asked once for the shape, however often the map is drawn.
+    assert_eq!(app.get(&path, customer).await.expect(200), line);
+    let asked = engine.asked();
+    assert_eq!(asked.len(), asked_for_times + 1, "{asked:?}");
+    assert!(asked[asked_for_times].contains("geometries=geojson"));
+
+    // Only the order's parties get its route.
+    app.get(&path, &actors.riders[0].token)
+        .await
+        .expect_error(404, "ORDER_NOT_FOUND");
+
+    // A cancelled order has nothing left to drive.
+    let cancel = json!({"status": "CANCELLED"});
+    let status = format!("/api/orders/{}/status", order["id"].as_str().unwrap());
+    app.post(&status, customer, cancel).await.expect(200);
+    let line = app.get(&path, customer).await.expect(200);
+    assert_eq!(line["points"], json!([]));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failing_engine_still_gives_a_line_to_draw() {
+    let engine = Engine::start(Answer::Broken).await;
+    let (app, actors) = spawn(&engine).await;
+    let order = place(&app, &actors, 500.0).await;
+    let path = format!("/api/orders/{}/route", order["id"].as_str().unwrap());
+    let line = app.get(&path, &actors.customers[0].token).await.expect(200);
+    assert_eq!(line["source"], "straight_line");
+    assert_eq!(line["points"].as_array().unwrap().len(), 2);
 }

@@ -80,6 +80,29 @@ impl Live {
         let drive = routing::drive(state, &plan.points).await;
         Some(plan.arrival(order, &drive, now))
     }
+
+    /// The line still to be driven before the order arrives: from the rider through every
+    /// stop up to this order's door, or from the restaurant to the door while nobody is
+    /// assigned. Empty once the order is finished, and while its rider cannot be located.
+    pub async fn path_ahead(
+        &self,
+        state: &AppState,
+        order: &Order,
+        now: DateTime<Utc>,
+    ) -> routing::RoadPath {
+        let plan = Plan::new(
+            &state.settings.eta,
+            order,
+            self.presence
+                .filter(|p| p.is_online(state.settings.location.offline_after(), now))
+                .map(|p| p.position),
+            &self.rider_orders,
+            self.surge,
+            now,
+        );
+        let stops = plan.map(|plan| plan.points).unwrap_or_default();
+        routing::trace(state, &stops).await
+    }
 }
 
 /// Rider position, or `None` when it is unknown or Redis cannot answer: an order stays

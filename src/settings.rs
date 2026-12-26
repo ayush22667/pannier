@@ -67,6 +67,8 @@ pub struct Server {
     pub request_timeout_secs: u64,
     pub body_limit_bytes: usize,
     pub client_ip_header: String,
+    /// Directory holding the built web app. Empty: the service is API only.
+    pub static_dir: String,
 }
 
 impl Server {

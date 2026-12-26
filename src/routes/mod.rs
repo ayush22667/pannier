@@ -10,13 +10,17 @@ mod openapi;
 mod orders;
 mod payments;
 mod rate_limit;
+mod restaurants;
 mod riders;
 mod support;
 mod tracking;
+mod web;
+
+use std::path::PathBuf;
 
 use axum::{
     Json, Router,
-    extract::DefaultBodyLimit,
+    extract::{DefaultBodyLimit, Request},
     http::{HeaderName, header},
     middleware::{from_fn, from_fn_with_state},
     routing::get,
@@ -46,8 +50,10 @@ pub fn build(state: &AppState, role: ProcessRole) -> AppResult<Router> {
             .routes(routes!(auth::register))
             .routes(routes!(auth::login))
             .routes(routes!(auth::me))
-            .routes(routes!(orders::create))
+            .routes(routes!(orders::create, orders::list))
             .routes(routes!(orders::get))
+            .routes(routes!(orders::route))
+            .routes(routes!(restaurants::list))
             .routes(routes!(orders::change_status))
             .routes(routes!(riders::get))
             .routes(routes!(riders::report_location))
@@ -86,8 +92,15 @@ pub fn build(state: &AppState, role: ProcessRole) -> AppResult<Router> {
             state.settings.server.body_limit_bytes,
         ))
         .layer(from_fn_with_state(state.clone(), rate_limit::enforce));
+    // Only a process that serves the API also serves the app that calls it.
+    let static_dir = Some(state.settings.server.static_dir.as_str())
+        .filter(|dir| !dir.is_empty() && role.serves_api())
+        .map(PathBuf::from);
     Ok(router
-        .fallback(async || AppError::from(ApiError::NotFound))
+        .fallback(move |request: Request| {
+            let static_dir = static_dir.clone();
+            async move { web::fallback(static_dir.as_deref(), request).await }
+        })
         .method_not_allowed_fallback(async || AppError::from(ApiError::MethodNotAllowed))
         .layer(layers)
         .with_state(state.clone()))

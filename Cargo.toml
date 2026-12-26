@@ -49,7 +49,7 @@ tokio-postgres = "0.7"
 tokio-postgres-rustls = "0.14"
 tokio-util = { version = "0.7", features = ["rt"] }
 tower = { version = "0.5", features = ["util"] }
-tower-http = { version = "0.7", features = ["cors", "catch-panic"] }
+tower-http = { version = "0.7", features = ["cors", "catch-panic", "fs"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["json", "env-filter"] }
 utoipa = { version = "6", features = ["uuid", "chrono", "axum_extras"] }

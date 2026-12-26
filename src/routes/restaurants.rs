@@ -1,0 +1,63 @@
+use axum::{Json, extract::State};
+use serde::Serialize;
+use utoipa::ToSchema;
+
+use super::extract::ValidatedQuery;
+use crate::{
+    auth::AuthUser,
+    db::users,
+    errors::{AppError, ErrorResponse},
+    state::AppState,
+    types::{LatLng, UserId},
+};
+
+const MAX_LISTED: u32 = 50;
+
+#[derive(Serialize, ToSchema)]
+pub struct RestaurantView {
+    id: UserId,
+    #[schema(example = "Roll House")]
+    name: String,
+    /// Where riders pick orders up.
+    location: LatLng,
+    /// Straight-line distance from the point asked about.
+    #[schema(example = 850)]
+    distance_m: i64,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct RestaurantsResponse {
+    restaurants: Vec<RestaurantView>,
+}
+
+/// The restaurants nearest to a place, closest first, at most 50.
+#[utoipa::path(get, path = "/api/restaurants", tag = "orders", security(("bearer" = [])),
+    params(("lat" = f64, Query, example = 12.9716), ("lng" = f64, Query, example = 77.5946)),
+    responses(
+        (status = 200, body = RestaurantsResponse),
+        (status = 400, description = "`VALIDATION_FAILED`", body = ErrorResponse),
+        (status = 401, body = ErrorResponse),
+    ))]
+pub async fn list(
+    State(state): State<AppState>,
+    _caller: AuthUser,
+    ValidatedQuery(near): ValidatedQuery<LatLng>,
+) -> Result<Json<RestaurantsResponse>, AppError> {
+    let found = users::restaurants_near(&mut *state.db.conn().await?, near, MAX_LISTED).await?;
+    Ok(Json(RestaurantsResponse {
+        restaurants: found
+            .into_iter()
+            .map(|restaurant| {
+                let location = LatLng::new(restaurant.lat, restaurant.lng);
+                #[allow(clippy::cast_possible_truncation)] // half the planet at most
+                let distance_m = near.haversine_m(location).round() as i64;
+                RestaurantView {
+                    id: restaurant.id,
+                    name: restaurant.name,
+                    location,
+                    distance_m,
+                }
+            })
+            .collect(),
+    }))
+}

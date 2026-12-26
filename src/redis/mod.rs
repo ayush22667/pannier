@@ -26,7 +26,7 @@ pub use stream::{DispatchStream, StreamEntry};
 use crate::{
     errors::{ApiError, AppResult},
     settings,
-    types::{OrderId, RiderId},
+    types::{LatLng, OrderId, RiderId},
 };
 
 #[derive(Clone)]
@@ -154,6 +154,21 @@ impl RedisHandle {
         let expire = Expiration::EX(i64::from(ttl_secs.max(1)));
         self.pool
             .set(self.route_key(path), legs, Some(expire), None, false)
+            .await
+            .redis()
+    }
+
+    /// The road a path follows, if it was traced before.
+    pub async fn cached_shape(&self, path: &str) -> AppResult<Option<Vec<LatLng>>> {
+        let line: Option<String> = self.pool.get(self.shape_key(path)).await.redis()?;
+        Ok(line.and_then(|line| serde_json::from_str(&line).ok()))
+    }
+
+    pub async fn cache_shape(&self, path: &str, line: &[LatLng], ttl_secs: u32) -> AppResult<()> {
+        let line = serde_json::to_string(line).change_context(ApiError::Internal)?;
+        let expire = Expiration::EX(i64::from(ttl_secs.max(1)));
+        self.pool
+            .set(self.shape_key(path), line, Some(expire), None, false)
             .await
             .redis()
     }

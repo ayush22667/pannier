@@ -101,6 +101,65 @@ async fn road_legs(state: &AppState, engine: &RoadEngine, points: &[LatLng]) -> 
     Some(legs)
 }
 
+/// The line to draw for a drive, and whether it follows roads.
+#[derive(Debug, Clone, PartialEq, Serialize, ToSchema)]
+pub struct RoadPath {
+    /// `road`: the line follows the streets. `straight_line`: it only joins the stops.
+    pub source: EtaSource,
+    /// In driving order. Empty when there is nothing left to drive.
+    pub points: Vec<LatLng>,
+}
+
+/// The line a drive through `points` follows. Always answers: without a routing engine, or
+/// when it cannot help, the line joins the points directly.
+pub async fn trace(state: &AppState, points: &[LatLng]) -> RoadPath {
+    if (2..=MAX_POINTS).contains(&points.len())
+        && let Some(engine) = &state.road_engine
+        && let Some(line) = road_shape(state, engine, points).await
+    {
+        return RoadPath {
+            source: EtaSource::Road,
+            points: line,
+        };
+    }
+    RoadPath {
+        source: EtaSource::StraightLine,
+        points: points.to_vec(),
+    }
+}
+
+/// Like [`road_legs`], for the shape: cached under the same rounded path, and silent while
+/// the engine rests.
+async fn road_shape(
+    state: &AppState,
+    engine: &RoadEngine,
+    points: &[LatLng],
+) -> Option<Vec<LatLng>> {
+    let path = path(points);
+    match state.redis.cached_shape(&path).await {
+        Ok(Some(line)) => return Some(line),
+        Ok(None) => {}
+        Err(error) => tracing::warn!(?error, "route cache unavailable"),
+    }
+    if engine.is_resting() {
+        return None;
+    }
+    let line = match engine.shape(&path, points.len()).await {
+        Ok(line) => line,
+        Err(RoutingError::NoRoute) => return None,
+        Err(error) => {
+            tracing::warn!(%error, "routing engine failed, drawing without it for a while");
+            engine.rest();
+            return None;
+        }
+    };
+    let ttl = state.settings.routing.cache_ttl_secs;
+    if let Err(error) = state.redis.cache_shape(&path, &line, ttl).await {
+        tracing::warn!(?error, "cannot cache a route's shape");
+    }
+    Some(line)
+}
+
 /// The points as the Directions API wants them, longitude first. Four decimals are about
 /// 11 metres, so a rider standing still keeps hitting the cache despite GPS noise.
 fn path(points: &[LatLng]) -> String {
@@ -171,29 +230,62 @@ impl RoadEngine {
             .unwrap_or_else(PoisonError::into_inner) = Some(Instant::now() + self.retry_after);
     }
 
+    /// Driving seconds for each leg of the path.
     async fn legs(&self, path: &str, points: usize) -> Result<Vec<f64>, RoutingError> {
+        let route = self.directions(path, points, false).await?;
+        let legs: Vec<f64> = route.legs.into_iter().map(|leg| leg.duration).collect();
+        let usable = legs.len() + 1 == points && legs.iter().all(|s| s.is_finite() && *s >= 0.0);
+        if usable {
+            Ok(legs)
+        } else {
+            Err(RoutingError::Malformed)
+        }
+    }
+
+    /// The road the path follows, as the points to draw a line through.
+    async fn shape(&self, path: &str, points: usize) -> Result<Vec<LatLng>, RoutingError> {
+        let route = self.directions(path, points, true).await?;
+        let line: Vec<LatLng> = route
+            .geometry
+            .map(|geometry| geometry.coordinates)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|(lng, lat)| lng.is_finite() && lat.is_finite())
+            // GeoJSON puts the longitude first.
+            .map(|(lng, lat)| LatLng::new(lat, lng))
+            .collect();
+        if line.len() >= 2 {
+            Ok(line)
+        } else {
+            Err(RoutingError::Malformed)
+        }
+    }
+
+    /// One Directions request. The road's shape is left out unless asked for: it is by far
+    /// the larger part of an answer, and timing a drive does not need it.
+    async fn directions(
+        &self,
+        path: &str,
+        points: usize,
+        with_shape: bool,
+    ) -> Result<Route, RoutingError> {
         #[derive(Deserialize)]
         struct Answer {
             code: String,
             #[serde(default)]
             routes: Vec<Route>,
         }
-        #[derive(Deserialize)]
-        struct Route {
-            legs: Vec<Leg>,
-        }
-        #[derive(Deserialize)]
-        struct Leg {
-            duration: f64,
-        }
 
         let radiuses = vec![MAX_METRES_TO_ROAD.to_string(); points].join(";");
         let url = format!("{}/{path}", self.directions_url);
-        let query = [
-            ("overview", "false"),
+        let mut query = vec![
+            ("overview", if with_shape { "full" } else { "false" }),
             ("radiuses", radiuses.as_str()),
             ("access_token", self.token.expose_secret()),
         ];
+        if with_shape {
+            query.push(("geometries", "geojson"));
+        }
         let url =
             reqwest::Url::parse_with_params(&url, query).map_err(|_| RoutingError::Malformed)?;
         let sent = self.http.get(url).send().await;
@@ -225,19 +317,32 @@ impl RoadEngine {
                 });
             }
         }
-        let route = answer
+        answer
             .routes
             .into_iter()
             .next()
-            .ok_or(RoutingError::Malformed)?;
-        let legs: Vec<f64> = route.legs.into_iter().map(|leg| leg.duration).collect();
-        let usable = legs.len() + 1 == points && legs.iter().all(|s| s.is_finite() && *s >= 0.0);
-        if usable {
-            Ok(legs)
-        } else {
-            Err(RoutingError::Malformed)
-        }
+            .ok_or(RoutingError::Malformed)
     }
+}
+
+/// The first route of a Directions answer.
+#[derive(Deserialize)]
+struct Route {
+    #[serde(default)]
+    legs: Vec<Leg>,
+    /// Only there when the shape was asked for.
+    geometry: Option<Geometry>,
+}
+
+#[derive(Deserialize)]
+struct Leg {
+    duration: f64,
+}
+
+/// A GeoJSON line: `[longitude, latitude]` pairs.
+#[derive(Deserialize)]
+struct Geometry {
+    coordinates: Vec<(f64, f64)>,
 }
 
 #[cfg(test)]

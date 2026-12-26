@@ -3,6 +3,7 @@ use axum::{
     extract::State,
     http::{HeaderMap, HeaderName, HeaderValue, StatusCode},
 };
+use chrono::Utc;
 use serde::{Deserialize, Deserializer, Serialize};
 use utoipa::ToSchema;
 use validator::Validate;
@@ -10,7 +11,11 @@ use validator::Validate;
 use super::extract::{ApiPath, ValidatedJson};
 use crate::{
     auth::AuthUser,
-    core::orders::{self, OrderView, PlaceOrder},
+    core::{
+        orders::{self, OrderView, PlaceOrder},
+        routing::RoadPath,
+        tracking::Live,
+    },
     db::orders::Item,
     errors::{ApiError, AppError, ErrorResponse},
     state::AppState,
@@ -290,4 +295,63 @@ pub async fn change_status(
     let reason = request.reason.as_deref();
     let order = orders::change_status(&state, caller, id, request.status, reason).await?;
     Ok(Json(orders::view(&state, order).await?))
+}
+
+/// How many orders a listing returns at most.
+const MAX_LISTED: u32 = 30;
+
+#[derive(Serialize, ToSchema)]
+pub struct OrdersResponse {
+    orders: Vec<OrderView>,
+}
+
+/// The caller's own orders: unfinished ones first, then newest first, at most 30.
+///
+/// A customer sees the orders they placed, a restaurant the ones it cooks, a rider the ones
+/// assigned to them.
+#[utoipa::path(get, path = "/api/orders", tag = "orders", security(("bearer" = [])),
+    responses(
+        (status = 200, body = OrdersResponse),
+        (status = 401, body = ErrorResponse),
+    ))]
+pub async fn list(
+    State(state): State<AppState>,
+    caller: AuthUser,
+) -> Result<Json<OrdersResponse>, AppError> {
+    let found = crate::db::orders::recent_for(
+        &mut *state.db.conn().await?,
+        caller.role,
+        caller.id,
+        MAX_LISTED,
+    )
+    .await?;
+    let views =
+        futures::future::join_all(found.into_iter().map(|order| orders::view(&state, order)));
+    let orders = views.await.into_iter().collect::<Result<Vec<_>, _>>()?;
+    Ok(Json(OrdersResponse { orders }))
+}
+
+/// The line an order's delivery still has to follow, for drawing on a map.
+///
+/// From the rider through every stop before this order's door, or from the restaurant to the
+/// door while no rider is assigned. With a routing engine configured the line follows the
+/// roads (`source: "road"`); otherwise it joins the stops directly (`"straight_line"`).
+/// `points` is empty once the order is delivered or cancelled.
+///
+/// The line is worked out for the rider's position at the time of the call. Ask again when
+/// the order's status or rider changes, not on every position update.
+#[utoipa::path(get, path = "/api/orders/{id}/route", tag = "tracking", security(("bearer" = [])),
+    params(("id" = OrderId, Path)),
+    responses(
+        (status = 200, body = RoadPath),
+        (status = 404, description = "`ORDER_NOT_FOUND`: no such order, or not yours", body = ErrorResponse),
+    ))]
+pub async fn route(
+    State(state): State<AppState>,
+    caller: AuthUser,
+    ApiPath(id): ApiPath<OrderId>,
+) -> Result<Json<RoadPath>, AppError> {
+    let order = orders::load_readable(&state, caller, id).await?;
+    let live = Live::load(&state, &order).await?;
+    Ok(Json(live.path_ahead(&state, &order, Utc::now()).await))
 }

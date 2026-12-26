@@ -10,6 +10,8 @@ body_limit_bytes = 65536
 # Header in which your proxy puts the client's address, for per-IP limits. Name one only if the
 # proxy overwrites what callers send. Empty: use the address of the connection itself.
 client_ip_header = ""
+# Directory with the built web app (`web/dist`), served at `/`. Empty: API only.
+static_dir = ""
 
 [database]
 url = ""

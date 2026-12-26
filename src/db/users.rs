@@ -1,4 +1,4 @@
-use diesel::prelude::*;
+use diesel::{dsl::sql, prelude::*, sql_types::Double};
 use diesel_async::RunQueryDsl;
 
 use super::{
@@ -233,5 +233,46 @@ pub async fn rider(conn: &mut PgConn, id: RiderId) -> AppResult<Option<Rider>> {
         .first(conn)
         .await
         .optional()
+        .db()
+}
+
+/// A restaurant as customers see it when choosing where to order.
+#[derive(Debug, Queryable)]
+pub struct Restaurant {
+    pub id: UserId,
+    pub name: String,
+    pub lat: f64,
+    pub lng: f64,
+}
+
+/// The restaurants nearest to `near`, closest first, at most `limit`. The newest wins a tie.
+///
+/// Distance is compared on a flat map of the neighbourhood, which orders places correctly at
+/// city scale and needs no geometry extension.
+pub async fn restaurants_near(
+    conn: &mut PgConn,
+    near: LatLng,
+    limit: u32,
+) -> AppResult<Vec<Restaurant>> {
+    // A degree of longitude is shorter than one of latitude by this factor.
+    let shrink = near.lat.to_radians().cos();
+    let flat_distance = sql::<Double>("power(lat - ")
+        .bind::<Double, _>(near.lat)
+        .sql(", 2) + power((lng - ")
+        .bind::<Double, _>(near.lng)
+        .sql(") * ")
+        .bind::<Double, _>(shrink)
+        .sql(", 2)");
+    restaurants::table
+        .order((flat_distance, restaurants::id.desc()))
+        .limit(i64::from(limit))
+        .select((
+            restaurants::id,
+            restaurants::name,
+            restaurants::lat,
+            restaurants::lng,
+        ))
+        .load(conn)
+        .await
         .db()
 }

@@ -28,6 +28,11 @@ impl RedisHandle {
         format!("{}route:{path}", self.prefix)
     }
 
+    /// The road's shape for the same path whose times are under [`Self::route_key`].
+    pub(super) fn shape_key(&self, path: &str) -> String {
+        format!("{}shape:{path}", self.prefix)
+    }
+
     /// Present while the rider may hold an open offer.
     pub(super) fn offer_marker_key(&self, rider: RiderId) -> String {
         format!("{}offers:{rider}", self.prefix)
