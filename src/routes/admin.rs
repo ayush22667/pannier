@@ -50,9 +50,9 @@ pub struct DelayReport {
 #[utoipa::path(get, path = "/api/admin/delays", tag = "admin", security(("bearer" = [])),
     params(("since" = DateTime<Utc>, Query, description = "RFC 3339", example = "2026-01-01T00:00:00Z")),
     responses(
-        (status = 200, body = DelayReport),
+        (status = 200, description = "Delay reasons and orders that are late now", body = DelayReport),
         (status = 400, description = "`VALIDATION_FAILED`", body = ErrorResponse),
-        (status = 403, body = ErrorResponse),
+        (status = 403, description = "`FORBIDDEN`", body = ErrorResponse),
     ))]
 pub async fn delays(
     State(state): State<AppState>,
@@ -173,8 +173,8 @@ impl From<&Run> for SimulationRun {
 
 /// The latest simulation, live while it runs.
 #[utoipa::path(get, path = "/api/admin/simulation", tag = "admin", security(("bearer" = [])), responses(
-    (status = 200, body = SimulationView),
-    (status = 403, body = ErrorResponse),
+    (status = 200, description = "The latest run", body = SimulationView),
+    (status = 403, description = "`FORBIDDEN`", body = ErrorResponse),
 ))]
 pub async fn simulation(
     State(state): State<AppState>,
@@ -189,8 +189,8 @@ pub async fn simulation(
 
 /// Start a simulation: 100 moving riders and 200 orders over two minutes, in a city of its own.
 #[utoipa::path(post, path = "/api/admin/simulation", tag = "admin", security(("bearer" = [])), responses(
-    (status = 202, body = SimulationView),
-    (status = 403, body = ErrorResponse),
+    (status = 202, description = "Started", body = SimulationView),
+    (status = 403, description = "`FORBIDDEN`", body = ErrorResponse),
     (status = 409, description = "`SIMULATION_RUNNING`", body = ErrorResponse),
 ))]
 pub async fn start_simulation(
@@ -224,9 +224,9 @@ pub struct SurgeView {
 #[utoipa::path(get, path = "/api/admin/surge", tag = "admin", security(("bearer" = [])),
     params(("lat" = f64, Query, example = 12.9716), ("lng" = f64, Query, example = 77.5946)),
     responses(
-        (status = 200, body = SurgeView),
+        (status = 200, description = "Demand and supply around the point", body = SurgeView),
         (status = 400, description = "`VALIDATION_FAILED`", body = ErrorResponse),
-        (status = 403, body = ErrorResponse),
+        (status = 403, description = "`FORBIDDEN`", body = ErrorResponse),
     ))]
 pub async fn surge(
     State(state): State<AppState>,

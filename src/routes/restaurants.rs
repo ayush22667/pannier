@@ -31,12 +31,12 @@ pub struct RestaurantsResponse {
 }
 
 /// The restaurants nearest to a place, closest first, at most 50.
-#[utoipa::path(get, path = "/api/restaurants", tag = "orders", security(("bearer" = [])),
+#[utoipa::path(get, path = "/api/restaurants", operation_id = "list_restaurants", tag = "orders", security(("bearer" = [])),
     params(("lat" = f64, Query, example = 12.9716), ("lng" = f64, Query, example = 77.5946)),
     responses(
-        (status = 200, body = RestaurantsResponse),
+        (status = 200, description = "The restaurants, nearest first", body = RestaurantsResponse),
         (status = 400, description = "`VALIDATION_FAILED`", body = ErrorResponse),
-        (status = 401, body = ErrorResponse),
+        (status = 401, description = "`UNAUTHENTICATED`, `INVALID_TOKEN` or `TOKEN_EXPIRED`", body = ErrorResponse),
     ))]
 pub async fn list(
     State(state): State<AppState>,

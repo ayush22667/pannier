@@ -90,7 +90,7 @@ fn session(state: &AppState, user: Account) -> Result<Session, AppError> {
 
 /// Create an account.
 #[utoipa::path(post, path = "/api/auth/register", tag = "auth", request_body = RegisterRequest, responses(
-    (status = 201, body = Session),
+    (status = 201, description = "Account created", body = Session),
     (status = 400, description = "`VALIDATION_FAILED` or `INVALID_JSON`", body = ErrorResponse),
     (status = 409, description = "`EMAIL_TAKEN`", body = ErrorResponse),
 ))]
@@ -121,7 +121,7 @@ pub async fn register(
 
 /// Exchange credentials for a token.
 #[utoipa::path(post, path = "/api/auth/login", tag = "auth", request_body = LoginRequest, responses(
-    (status = 200, body = Session),
+    (status = 200, description = "Signed in", body = Session),
     (status = 401, description = "`INVALID_CREDENTIALS`", body = ErrorResponse),
 ))]
 pub async fn login(
@@ -139,8 +139,8 @@ pub struct Me {
 
 /// The caller's own account.
 #[utoipa::path(get, path = "/api/auth/me", tag = "auth", security(("bearer" = [])), responses(
-    (status = 200, body = Me),
-    (status = 401, body = ErrorResponse),
+    (status = 200, description = "The account", body = Me),
+    (status = 401, description = "`UNAUTHENTICATED`, `INVALID_TOKEN` or `TOKEN_EXPIRED`", body = ErrorResponse),
 ))]
 pub async fn me(State(state): State<AppState>, caller: AuthUser) -> Result<Json<Me>, AppError> {
     let user = crate::db::accounts::by_id(&mut *state.db.conn().await?, caller.id)

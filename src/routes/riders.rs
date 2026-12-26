@@ -36,7 +36,7 @@ pub struct LocationResponse {
     params(("id" = RiderId, Path)),
     request_body(content = LatLng, example = json!({"lat": 12.9716, "lng": 77.5946})),
     responses(
-        (status = 200, body = LocationResponse),
+        (status = 200, description = "Location stored", body = LocationResponse),
         (status = 400, description = "`VALIDATION_FAILED` or `INVALID_JSON`", body = ErrorResponse),
         (status = 403, description = "`FORBIDDEN`: not your own id", body = ErrorResponse),
     ))]
@@ -98,11 +98,11 @@ pub struct RiderView {
 }
 
 /// The rider's own state: presence, load and route.
-#[utoipa::path(get, path = "/api/riders/{id}", tag = "riders", security(("bearer" = [])),
+#[utoipa::path(get, path = "/api/riders/{id}", operation_id = "get_rider", tag = "riders", security(("bearer" = [])),
     params(("id" = RiderId, Path)),
     responses(
-        (status = 200, body = RiderView),
-        (status = 403, body = ErrorResponse),
+        (status = 200, description = "The rider", body = RiderView),
+        (status = 403, description = "`FORBIDDEN`", body = ErrorResponse),
         (status = 404, description = "`RIDER_NOT_FOUND`", body = ErrorResponse),
     ))]
 pub async fn get(
@@ -165,8 +165,8 @@ pub struct OffersResponse {
 #[utoipa::path(get, path = "/api/riders/{id}/offers", tag = "riders", security(("bearer" = [])),
     params(("id" = RiderId, Path)),
     responses(
-        (status = 200, body = OffersResponse),
-        (status = 403, body = ErrorResponse),
+        (status = 200, description = "Offers that can still be accepted", body = OffersResponse),
+        (status = 403, description = "`FORBIDDEN`", body = ErrorResponse),
     ))]
 pub async fn offers(
     State(state): State<AppState>,
@@ -194,8 +194,8 @@ pub struct AcceptResponse {
 #[utoipa::path(post, path = "/api/riders/{id}/offers/{offer_id}/accept", tag = "riders", security(("bearer" = [])),
     params(("id" = RiderId, Path), ("offer_id" = OfferId, Path)),
     responses(
-        (status = 200, body = AcceptResponse),
-        (status = 403, body = ErrorResponse),
+        (status = 200, description = "The rider has the order", body = AcceptResponse),
+        (status = 403, description = "`FORBIDDEN`", body = ErrorResponse),
         (status = 404, description = "`OFFER_NOT_FOUND`", body = ErrorResponse),
         (status = 409, description = "`OFFER_NOT_PENDING` (lapsed or withdrawn), `ORDER_NOT_ASSIGNABLE` or `RIDER_AT_CAPACITY`", body = ErrorResponse),
     ))]

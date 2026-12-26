@@ -46,7 +46,7 @@ pub struct WebhookResponse {
     params(("X-Signature" = String, Header, example = "t=1700000000,v1=5257a869e7ec…")),
     request_body = WebhookRequest,
     responses(
-        (status = 200, body = WebhookResponse),
+        (status = 200, description = "Event accepted", body = WebhookResponse),
         (status = 400, description = "`INVALID_JSON` or `VALIDATION_FAILED`", body = ErrorResponse),
         (status = 401, description = "`WEBHOOK_SIGNATURE_HEADER_INVALID` (missing or unreadable) or `WEBHOOK_SIGNATURE_INVALID`", body = ErrorResponse),
         (status = 404, description = "`ORDER_NOT_FOUND`", body = ErrorResponse),

@@ -61,7 +61,7 @@ pub struct EvalActorsResponse {
 
 /// Create ready-to-use test actors. Riders start online near the given point.
 #[utoipa::path(post, path = "/api/eval/actors", tag = "eval", request_body = EvalActorsRequest, responses(
-    (status = 200, body = EvalActorsResponse),
+    (status = 200, description = "The accounts, with a token each", body = EvalActorsResponse),
     (status = 400, description = "`VALIDATION_FAILED` or `INVALID_JSON`", body = ErrorResponse),
 ))]
 pub async fn create_actors(

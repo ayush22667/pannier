@@ -185,7 +185,7 @@ fn idempotency_key(headers: &HeaderMap) -> Result<String, ApiError> {
     params(("Idempotency-Key" = String, Header, description = "1 to 255 ASCII characters")),
     request_body = CreateOrderRequest,
     responses(
-        (status = 201, body = OrderView, headers(("Idempotent-Replayed" = String, description = "`true` on a replay"))),
+        (status = 201, description = "Order placed", body = OrderView, headers(("Idempotent-Replayed" = String, description = "`true` on a replay"))),
         (status = 400, description = "`VALIDATION_FAILED` (also for a missing `Idempotency-Key`) or `INVALID_JSON`", body = ErrorResponse),
         (status = 403, description = "`FORBIDDEN`: only customers place orders", body = ErrorResponse),
         (status = 404, description = "`RESTAURANT_NOT_FOUND`", body = ErrorResponse),
@@ -242,10 +242,10 @@ pub async fn create(
 /// Read an order.
 ///
 /// Visible to its customer, its restaurant, its rider, and a rider holding an open offer for it.
-#[utoipa::path(get, path = "/api/orders/{id}", tag = "orders", security(("bearer" = [])),
+#[utoipa::path(get, path = "/api/orders/{id}", operation_id = "get_order", tag = "orders", security(("bearer" = [])),
     params(("id" = OrderId, Path)),
     responses(
-        (status = 200, body = OrderView),
+        (status = 200, description = "The order, with a fresh ETA", body = OrderView),
         (status = 404, description = "`ORDER_NOT_FOUND`: no such order, or not yours", body = ErrorResponse),
     ))]
 pub async fn get(
@@ -280,7 +280,7 @@ pub struct ChangeStatusRequest {
     params(("id" = OrderId, Path)),
     request_body = ChangeStatusRequest,
     responses(
-        (status = 200, body = OrderView),
+        (status = 200, description = "The order in its new status", body = OrderView),
         (status = 400, description = "`VALIDATION_FAILED` or `INVALID_JSON`", body = ErrorResponse),
         (status = 403, description = "`FORBIDDEN`: not your move", body = ErrorResponse),
         (status = 404, description = "`ORDER_NOT_FOUND`: no such order, or not yours", body = ErrorResponse),
@@ -309,10 +309,10 @@ pub struct OrdersResponse {
 ///
 /// A customer sees the orders they placed, a restaurant the ones it cooks, a rider the ones
 /// assigned to them.
-#[utoipa::path(get, path = "/api/orders", tag = "orders", security(("bearer" = [])),
+#[utoipa::path(get, path = "/api/orders", operation_id = "list_orders", tag = "orders", security(("bearer" = [])),
     responses(
-        (status = 200, body = OrdersResponse),
-        (status = 401, body = ErrorResponse),
+        (status = 200, description = "The orders", body = OrdersResponse),
+        (status = 401, description = "`UNAUTHENTICATED`, `INVALID_TOKEN` or `TOKEN_EXPIRED`", body = ErrorResponse),
     ))]
 pub async fn list(
     State(state): State<AppState>,
@@ -343,7 +343,7 @@ pub async fn list(
 #[utoipa::path(get, path = "/api/orders/{id}/route", tag = "tracking", security(("bearer" = [])),
     params(("id" = OrderId, Path)),
     responses(
-        (status = 200, body = RoadPath),
+        (status = 200, description = "The line still to be driven", body = RoadPath),
         (status = 404, description = "`ORDER_NOT_FOUND`: no such order, or not yours", body = ErrorResponse),
     ))]
 pub async fn route(

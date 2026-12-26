@@ -33,7 +33,7 @@ pub struct AskRequest {
 #[utoipa::path(post, path = "/api/support/ask", tag = "support", security(("bearer" = [])),
     request_body = AskRequest,
     responses(
-        (status = 200, body = SupportAnswer),
+        (status = 200, description = "The answer, and the facts it rests on", body = SupportAnswer),
         (status = 400, description = "`VALIDATION_FAILED` or `INVALID_JSON`", body = ErrorResponse),
         (status = 404, description = "`ORDER_NOT_FOUND`: no such order, or not yours", body = ErrorResponse),
         (status = 429, description = "`RATE_LIMITED`", body = ErrorResponse),

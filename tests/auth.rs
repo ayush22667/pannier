@@ -219,7 +219,18 @@ async fn docs_and_health_are_public() {
     let spec_a = spec("/openapi.json").await.expect(200);
     let spec_b = spec("/docs/openapi.json").await.expect(200);
     assert_eq!(spec_a, spec_b);
-    assert!(spec_a["paths"]["/api/auth/register"]["post"].is_object());
+    let mut names = std::collections::HashSet::new();
+    for (path, methods) in spec_a["paths"].as_object().unwrap() {
+        for (method, operation) in methods.as_object().unwrap() {
+            let name = operation["operationId"].as_str().unwrap();
+            assert!(names.insert(name), "{method} {path} reuses the name {name}");
+            for (status, response) in operation["responses"].as_object().unwrap() {
+                let said = response["description"].as_str().unwrap_or_default();
+                assert!(!said.is_empty(), "{method} {path} {status}: no description");
+            }
+        }
+    }
+    assert!(names.contains("register"));
     let page = spec("/docs").await;
     assert_eq!(page.status, 200);
     assert!(page.body.as_str().unwrap().contains("swagger-ui"));

@@ -41,7 +41,7 @@ const X_ACCEL_BUFFERING: HeaderName = HeaderName::from_static("x-accel-buffering
     responses(
         (status = 200, description = "Event stream", body = TrackEvent, content_type = "text/event-stream",
             example = "data: {\"type\":\"location\",\"order_id\":\"order_0193f1a07c1e7a529d0e3a5a0b6f2c11\",\"status\":\"PICKED_UP\",\"rider_id\":\"rider_0193f1a0000070008000000000000001\",\"location\":{\"lat\":12.9716,\"lng\":77.5946,\"updated_at\":\"2026-01-01T12:00:00Z\"},\"eta_seconds\":540,\"eta_at\":\"2026-01-01T12:09:00Z\",\"eta_source\":\"straight_line\",\"ts\":\"2026-01-01T12:00:00Z\"}\n\n"),
-        (status = 401, body = ErrorResponse),
+        (status = 401, description = "`UNAUTHENTICATED`, `INVALID_TOKEN` or `TOKEN_EXPIRED`", body = ErrorResponse),
         (status = 404, description = "`ORDER_NOT_FOUND`: no such order, or not yours", body = ErrorResponse),
     ))]
 pub async fn track(

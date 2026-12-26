@@ -16,15 +16,15 @@ pub struct Health {
 const OK: Json<Health> = Json(Health { status: "ok" });
 
 /// Liveness: the process answers.
-#[utoipa::path(get, path = "/health", tag = "health", responses((status = 200, body = Health)))]
+#[utoipa::path(get, path = "/health", tag = "health", responses((status = 200, description = "The process is up", body = Health)))]
 pub async fn live() -> Json<Health> {
     OK
 }
 
 /// Readiness: Postgres and Redis answer.
 #[utoipa::path(get, path = "/health/ready", tag = "health", responses(
-    (status = 200, body = Health),
-    (status = 503, body = ErrorResponse),
+    (status = 200, description = "Ready for traffic", body = Health),
+    (status = 503, description = "Postgres or Redis cannot be reached", body = ErrorResponse),
 ))]
 pub async fn ready(State(state): State<AppState>) -> Result<Json<Health>, AppError> {
     let (db, redis) = tokio::join!(state.db.ping(), state.redis.ping());
