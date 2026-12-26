@@ -1,0 +1,1353 @@
+/* Base ------------------------------------------------------------------ */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  font-family: var(--text);
+  font-size: 100%;
+  line-height: 1.5;
+  color: var(--ink);
+  background: var(--paper);
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+}
+
+h1,
+h2 {
+  font-family: var(--display);
+  font-weight: 700;
+  line-height: 1.15;
+  margin: 0;
+  letter-spacing: -0.01em;
+}
+
+h1 {
+  font-size: var(--step-2);
+}
+
+h2 {
+  font-size: var(--step-1);
+}
+
+p {
+  margin: 0;
+  max-width: 62ch;
+}
+
+a {
+  color: var(--lane);
+}
+
+ul,
+ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+input,
+select,
+button {
+  font: inherit;
+  color: inherit;
+}
+
+input,
+select {
+  width: 100%;
+  padding: 0.55rem 0.7rem;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+}
+
+/*
+  Dropdowns drop the browser's own arrow, which looks different on every system, for one
+  drawn chevron with room around it. The opened list stays the system's, so it keeps its
+  keyboard and screen-reader behaviour.
+*/
+select {
+  appearance: none;
+  padding-right: 2.4rem;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8' fill='none' stroke='%231a231d' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1.5 1.5 6 6l4.5-4.5'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.85rem center;
+  background-size: 0.7rem;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+select:hover:not(:disabled) {
+  border-color: var(--ink-soft);
+}
+
+select:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* The opened list is drawn by the system on a light surface, whatever the closed box looks like. */
+option {
+  color: var(--ink);
+  background: var(--card);
+}
+
+:focus-visible {
+  outline: 3px solid var(--lane);
+  outline-offset: 2px;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-3);
+}
+
+.hint {
+  color: var(--ink-soft);
+  font-size: var(--step--1);
+}
+
+/* Shell ----------------------------------------------------------------- */
+
+.bar {
+  position: sticky;
+  top: 0;
+  z-index: 1000; /* above the map's own layers */
+  display: flex;
+  align-items: center;
+  gap: var(--gap-3);
+  height: var(--bar-height);
+  padding: 0 var(--gap-3);
+  background: var(--canvas);
+  color: var(--card);
+}
+
+.bar__name {
+  font-family: var(--display);
+  font-weight: 700;
+  font-size: var(--step-1);
+  letter-spacing: -0.02em;
+}
+
+.bar__nav {
+  display: flex;
+  gap: var(--gap-1);
+  margin-right: auto;
+}
+
+.bar__link {
+  padding: 0.35rem 0.7rem;
+  border-radius: var(--radius-control);
+  color: inherit;
+  text-decoration: none;
+}
+
+.bar__link.active {
+  background: var(--canvas-deep);
+}
+
+.bar__who select {
+  width: auto;
+  max-width: 15rem;
+  padding-block: 0.4rem;
+  background-color: var(--canvas-deep);
+  /* The same chevron, in the bar's light ink. */
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8' fill='none' stroke='%23fbfcf8' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1.5 1.5 6 6l4.5-4.5'/%3E%3C/svg%3E");
+  border-color: rgb(251 252 248 / 28%);
+  color: var(--card);
+  font-weight: 500;
+}
+
+.bar__who select:hover {
+  border-color: rgb(251 252 248 / 60%);
+}
+
+.bar__out {
+  background: none;
+  border: 0;
+  color: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.bar :focus-visible {
+  outline-color: var(--turmeric);
+}
+
+.column {
+  max-width: 44rem;
+  margin: 0 auto;
+  padding: var(--gap-4) var(--gap-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-3);
+}
+
+.column--wide {
+  max-width: 78rem;
+}
+
+/*
+  The map is the page. What there is to read and do floats over its left side as one sheet,
+  the way a delivery docket lies on a counter.
+*/
+.split {
+  position: relative;
+  height: calc(100vh - var(--bar-height));
+  overflow: hidden;
+}
+
+.split__map {
+  position: absolute;
+  inset: 0;
+}
+
+.split__side {
+  position: absolute;
+  z-index: 500; /* above the map's panes, below the bar */
+  top: var(--gap-3);
+  bottom: var(--gap-3);
+  left: var(--gap-3);
+  width: calc(var(--side-width) - var(--gap-3));
+  display: flex;
+  flex-direction: column;
+  background: var(--card);
+  border-radius: var(--radius-sheet);
+  box-shadow: var(--shadow-sheet);
+  overflow: hidden;
+}
+
+/* A sheet is either one scrolling column, or a scrolling body above a fixed foot. */
+.split__side.stack,
+.sheet__body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--gap-4) var(--gap-3);
+}
+
+.sheet__foot {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-2);
+  padding: var(--gap-2) var(--gap-3) var(--gap-3);
+  border-top: 1px solid var(--line);
+  background: var(--card);
+}
+
+@media (max-width: 52rem) {
+  /* On a phone the map sits on top and the sheet slides up over its lower edge. */
+  .split {
+    height: auto;
+    overflow: visible;
+  }
+
+  /* Two classes, to outrank `.map`, which makes a map fill its box. */
+  .split .split__map {
+    position: sticky;
+    inset: var(--bar-height) auto auto;
+    width: 100%;
+    height: 46vh;
+  }
+
+  .split__side {
+    position: relative;
+    inset: auto;
+    width: auto;
+    margin-top: calc(-1 * var(--gap-3));
+    border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
+    min-height: 54vh;
+    overflow: visible;
+  }
+
+  .split__side.stack,
+  .sheet__body {
+    overflow: visible;
+  }
+
+  .sheet__foot {
+    position: sticky;
+    bottom: 0;
+  }
+
+  /* A phone's bar holds the links and the account; it scrolls sideways before it wraps. */
+  .bar {
+    gap: var(--gap-2);
+    padding: 0 var(--gap-2);
+    overflow-x: auto;
+    white-space: nowrap;
+  }
+
+  .bar__name {
+    display: none;
+  }
+
+  .bar__link {
+    padding: 0.35rem 0.45rem;
+  }
+
+  .bar__who select {
+    max-width: 8.5rem;
+  }
+
+  /* The switch keeps its place; its word gives way. The title still names it. */
+  .bar .toggle {
+    font-size: 0;
+    gap: 0;
+  }
+}
+
+/* Controls -------------------------------------------------------------- */
+
+.button {
+  align-self: flex-start;
+  padding: 0.6rem 1.1rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--card);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.button--primary {
+  background: var(--canvas);
+  border-color: var(--canvas);
+  color: var(--card);
+}
+
+.button--primary:hover:not(:disabled) {
+  background: var(--canvas-deep);
+}
+
+.button--danger {
+  color: var(--alarm);
+  border-color: currentColor;
+  background: none;
+}
+
+.button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.button[aria-busy="true"] {
+  cursor: progress;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-1);
+}
+
+.field__label {
+  font-weight: 600;
+  font-size: var(--step--1);
+}
+
+.field__hint {
+  color: var(--ink-soft);
+  font-size: var(--step--1);
+}
+
+.pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--gap-2);
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-2);
+  font-size: var(--step--1);
+}
+
+.check input {
+  width: auto;
+}
+
+.problem {
+  padding: var(--gap-2) var(--gap-2);
+  border-left: 4px solid var(--alarm);
+  background: var(--alarm-wash);
+  color: var(--alarm);
+  border-radius: 0 var(--radius-control) var(--radius-control) 0;
+}
+
+.empty {
+  padding: var(--gap-3);
+  border: 1px dashed var(--line);
+  border-radius: var(--radius-card);
+}
+
+.empty__title {
+  font-weight: 600;
+}
+
+.empty__body {
+  color: var(--ink-soft);
+}
+
+.tag {
+  flex: none;
+  padding: 0.15rem 0.6rem;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  font-size: var(--step--1);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.tag--picked_up,
+.tag--ready {
+  border-color: var(--lane);
+  color: var(--lane);
+}
+
+.tag--accepted {
+  border-color: var(--turmeric);
+}
+
+.tag--delivered {
+  background: var(--canvas);
+  border-color: var(--canvas);
+  color: var(--card);
+}
+
+.tag--cancelled {
+  color: var(--ink-soft);
+  text-decoration: line-through;
+}
+
+.panel {
+  padding: var(--gap-3);
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+}
+
+/* Something is owed: the one panel that asks for action before anything else can happen. */
+.panel--due {
+  background: var(--turmeric-wash);
+  border-color: var(--turmeric);
+}
+
+/* An aside about how the page is being run, not part of the order itself. */
+.panel--note {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-2);
+  background: var(--canvas-wash);
+  border-color: transparent;
+  font-size: var(--step--1);
+}
+
+.panel--row {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+}
+
+/* Two or three actions side by side, the main one first. */
+.row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--gap-2) var(--gap-3);
+}
+
+.link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--lane);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+a.button {
+  text-decoration: none;
+  text-align: center;
+}
+
+/* The autopilot switch in the bar. */
+.toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: var(--step--1);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.toggle input {
+  position: absolute;
+  opacity: 0;
+  width: 0;
+}
+
+.toggle__track {
+  position: relative;
+  width: 2.3rem;
+  height: 1.3rem;
+  border-radius: 999px;
+  background: rgb(251 252 248 / 28%);
+  transition: background 150ms;
+}
+
+.toggle__track::after {
+  content: "";
+  position: absolute;
+  top: 0.15rem;
+  left: 0.15rem;
+  width: 1rem;
+  height: 1rem;
+  border-radius: 50%;
+  background: var(--card);
+  transition: transform 150ms;
+}
+
+.toggle input:checked + .toggle__track {
+  background: var(--turmeric);
+}
+
+.toggle input:checked + .toggle__track::after {
+  transform: translateX(1rem);
+}
+
+.toggle input:focus-visible + .toggle__track {
+  outline: 3px solid var(--turmeric);
+  outline-offset: 2px;
+}
+
+/* Sign in --------------------------------------------------------------- */
+
+.signin {
+  min-height: 100vh;
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+}
+
+.signin__intro {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--gap-3);
+  padding: var(--gap-5) clamp(var(--gap-3), 6vw, var(--gap-5));
+  background: var(--canvas);
+  color: var(--card);
+  /* The bike-lane stripe down the join between the two halves. */
+  border-right: 10px solid var(--turmeric);
+}
+
+.signin__title {
+  font-size: var(--step-4);
+  line-height: 1;
+  letter-spacing: -0.03em;
+  max-width: 12ch;
+  hyphens: none;
+}
+
+.signin__intro p {
+  max-width: 46ch;
+}
+
+.signin__lede {
+  font-size: var(--step-1);
+  line-height: 1.4;
+}
+
+/* How a delivery goes, as the four stops of its route. */
+.how {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--gap-3);
+  margin-top: var(--gap-3);
+  counter-reset: stop;
+  font-size: var(--step--1);
+}
+
+.how li {
+  position: relative;
+  padding-top: 1.6rem;
+  counter-increment: stop;
+}
+
+/* The route line through the stops, with a marker at each. */
+.how li::before {
+  content: "";
+  position: absolute;
+  top: 0.35rem;
+  left: 0;
+  right: calc(-1 * var(--gap-3));
+  border-top: 3px dashed rgb(251 252 248 / 40%);
+}
+
+.how li:last-child::before {
+  right: auto;
+  width: 0;
+}
+
+.how li::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0.8rem;
+  height: 0.8rem;
+  border-radius: 50%;
+  background: var(--turmeric);
+}
+
+.how strong {
+  display: block;
+}
+
+@media (max-width: 64rem) {
+  .how {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .how li::before {
+    display: none;
+  }
+}
+
+.signin__form {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--gap-3);
+  padding: var(--gap-5) clamp(var(--gap-3), 5vw, var(--gap-5));
+}
+
+.signin__form form {
+  max-width: 24rem;
+}
+
+.demo {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-2);
+  margin-top: var(--gap-3);
+  padding-top: var(--gap-3);
+  border-top: 1px solid rgb(251 252 248 / 30%);
+}
+
+.demo__row {
+  display: flex;
+  gap: var(--gap-2);
+  align-items: center;
+}
+
+.demo__row select {
+  width: auto;
+  min-width: 9.5rem;
+  color: var(--ink);
+  border-color: transparent;
+}
+
+.demo .button--primary {
+  background: var(--turmeric);
+  border-color: var(--turmeric);
+  color: var(--ink);
+}
+
+.demo .button--primary:hover:not(:disabled) {
+  background: #eeb02a;
+}
+
+.demo :focus-visible,
+.signin__intro :focus-visible {
+  outline-color: var(--card);
+}
+
+.switch {
+  display: inline-flex;
+  align-self: flex-start;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  overflow: hidden;
+}
+
+.switch button {
+  padding: 0.5rem 1rem;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.switch button[aria-selected="true"] {
+  background: var(--ink);
+  color: var(--card);
+}
+
+@media (max-width: 52rem) {
+  .signin {
+    grid-template-columns: 1fr;
+  }
+
+  .signin__intro {
+    border-right: 0;
+    border-bottom: 10px solid var(--turmeric);
+  }
+}
+
+/* Lists ----------------------------------------------------------------- */
+
+.rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-2);
+}
+
+.row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: var(--gap-1) var(--gap-3);
+  align-items: center;
+  padding: var(--gap-2) var(--gap-3);
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  color: inherit;
+  text-decoration: none;
+}
+
+a.row:hover {
+  border-color: var(--canvas);
+}
+
+.row__main {
+  font-weight: 600;
+}
+
+.row__meta {
+  grid-column: 1;
+  color: var(--ink-soft);
+  font-size: var(--step--1);
+}
+
+.row .tag {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+}
+
+.row--static {
+  grid-template-columns: 1fr;
+}
+
+/* Ordering -------------------------------------------------------------- */
+
+/* The three things to decide, in the order they are decided. The numbers are that order. */
+.step {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-2);
+}
+
+.step__title {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-2);
+  font-size: var(--step-0);
+}
+
+.step__n {
+  display: grid;
+  place-items: center;
+  width: 1.6rem;
+  height: 1.6rem;
+  border-radius: 50%;
+  background: var(--ink);
+  color: var(--card);
+  font-family: var(--text);
+  font-size: var(--step--1);
+  font-weight: 600;
+}
+
+.step__done {
+  font-size: var(--step--1);
+  color: var(--canvas);
+  font-weight: 500;
+}
+
+.choices {
+  display: grid;
+  gap: var(--gap-1);
+}
+
+.choice {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--gap-2);
+  padding: 0.7rem 0.9rem;
+  border: 1.5px solid var(--line);
+  border-radius: var(--radius-card);
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+.choice:hover {
+  border-color: var(--ink-soft);
+}
+
+.choice[aria-checked="true"] {
+  border-color: var(--canvas);
+  background: var(--canvas-wash);
+}
+
+.choice__name {
+  font-weight: 600;
+}
+
+.choice__meta {
+  flex: none;
+  color: var(--ink-soft);
+  font-size: var(--step--1);
+}
+
+.menu {
+  display: flex;
+  flex-direction: column;
+}
+
+.dish {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--gap-3);
+  padding: var(--gap-2) 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.dish:last-child {
+  border-bottom: 0;
+}
+
+.dish__name {
+  font-weight: 600;
+}
+
+.dish__note {
+  color: var(--ink-soft);
+  font-size: var(--step--1);
+}
+
+.dish__price {
+  margin-top: 0.15rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.dish__add,
+.counter {
+  flex: none;
+  width: 5.4rem;
+  height: 2.3rem;
+  border: 1.5px solid var(--canvas);
+  border-radius: var(--radius-control);
+  color: var(--canvas);
+  font-weight: 600;
+}
+
+.dish__add {
+  background: none;
+  cursor: pointer;
+}
+
+.dish__add:hover {
+  background: var(--canvas-wash);
+}
+
+.counter {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  background: var(--canvas);
+  color: var(--card);
+  overflow: hidden;
+}
+
+.counter button {
+  height: 100%;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-size: var(--step-1);
+  line-height: 1;
+  cursor: pointer;
+}
+
+.counter button:hover {
+  background: var(--canvas-deep);
+}
+
+.counter span {
+  font-variant-numeric: tabular-nums;
+}
+
+.checkout {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--gap-3);
+}
+
+.checkout__total {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.2;
+}
+
+.checkout__total span {
+  color: var(--ink-soft);
+  font-size: var(--step--1);
+}
+
+.checkout__total strong {
+  font-family: var(--display);
+  font-size: var(--step-2);
+}
+
+.checkout .button {
+  align-self: center;
+  min-width: 11rem;
+  padding-block: 0.8rem;
+}
+
+/* Tracking: the docket -------------------------------------------------- */
+
+.docket {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-3);
+}
+
+.docket__eta {
+  font-family: var(--display);
+  font-weight: 700;
+  font-size: var(--step-3);
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+}
+
+.docket__sub {
+  margin-top: var(--gap-1);
+  color: var(--ink-soft);
+}
+
+.docket__stream {
+  margin-top: var(--gap-2);
+  font-size: var(--step--1);
+  color: var(--ink-soft);
+}
+
+.docket__stream--live {
+  color: var(--canvas);
+  font-weight: 600;
+}
+
+.docket__stream--live::before {
+  content: "";
+  display: inline-block;
+  width: 0.55rem;
+  height: 0.55rem;
+  margin-right: 0.4rem;
+  border-radius: 50%;
+  background: var(--canvas);
+}
+
+/*
+  The order drawn as a ride: a line down the left with a stop for each status. Stops behind
+  are filled, the current one is the turmeric marker, and the road ahead is dashed.
+*/
+.route {
+  --stop: 1.05rem;
+  --road: 4px;
+  display: flex;
+  flex-direction: column;
+}
+
+.route__stop {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0 var(--gap-2);
+  padding: 0 0 var(--gap-3) calc(var(--stop) + var(--gap-3));
+}
+
+.route__stop::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0.2rem;
+  width: var(--stop);
+  height: var(--stop);
+  border-radius: 50%;
+  border: var(--road) solid var(--line);
+  background: var(--paper);
+}
+
+.route__stop::after {
+  content: "";
+  position: absolute;
+  left: calc((var(--stop) - var(--road)) / 2);
+  top: calc(0.2rem + var(--stop));
+  bottom: -0.2rem;
+  border-left: var(--road) dashed var(--line);
+}
+
+.route__stop:last-child {
+  padding-bottom: 0;
+}
+
+.route__stop:last-child::after {
+  display: none;
+}
+
+.route__stop--done::before {
+  border-color: var(--lane);
+  background: var(--lane);
+}
+
+.route__stop--done::after {
+  border-left-style: solid;
+  border-left-color: var(--lane);
+}
+
+.route__stop--here::before {
+  border-color: var(--turmeric);
+  background: var(--turmeric);
+  box-shadow: 0 0 0 5px rgb(220 154 6 / 22%);
+}
+
+.route__stop--ahead {
+  color: var(--ink-soft);
+}
+
+.route__name {
+  font-weight: 600;
+}
+
+.route__stop--here .route__name {
+  font-family: var(--display);
+  font-size: var(--step-1);
+}
+
+.route__time {
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-soft);
+}
+
+.route__note {
+  grid-column: 1 / -1;
+  color: var(--ink-soft);
+  font-size: var(--step--1);
+}
+
+/* Support --------------------------------------------------------------- */
+
+.chat {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-2);
+}
+
+.chat__q {
+  font-weight: 600;
+}
+
+.chat__a {
+  padding-left: var(--gap-2);
+  border-left: 3px solid var(--canvas);
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gap-1);
+}
+
+.chip {
+  padding: 0.3rem 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: none;
+  cursor: pointer;
+}
+
+.chip:hover:not(:disabled) {
+  border-color: var(--canvas);
+}
+
+.ask {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: var(--gap-1);
+}
+
+/* Kitchen and rider ----------------------------------------------------- */
+
+.board {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+  gap: var(--gap-3);
+  align-items: start;
+}
+
+.lane {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-2);
+  padding-top: var(--gap-2);
+  border-top: 4px solid var(--canvas);
+}
+
+.lane__count {
+  color: var(--ink-soft);
+  font-family: var(--text);
+  font-weight: 400;
+  font-size: var(--step-0);
+}
+
+.ticket {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-2);
+  padding: var(--gap-2) var(--gap-3) var(--gap-3);
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+}
+
+.ticket__head {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--gap-2);
+  color: var(--ink-soft);
+  font-size: var(--step--1);
+}
+
+.ticket__items {
+  font-weight: 600;
+}
+
+.ticket__total {
+  font-variant-numeric: tabular-nums;
+}
+
+.duty {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: var(--gap-3);
+}
+
+.offer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-2);
+  padding: var(--gap-3);
+  background: var(--card);
+  border: 2px solid var(--turmeric);
+  border-radius: var(--radius-card);
+}
+
+.offer__main {
+  font-weight: 600;
+}
+
+.offer__clock {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--line);
+  overflow: hidden;
+}
+
+.offer__clock span {
+  display: block;
+  height: 100%;
+  background: var(--turmeric);
+  transition: width 250ms linear;
+}
+
+/* Operations ------------------------------------------------------------ */
+
+.bars {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-2);
+}
+
+.bars li {
+  display: grid;
+  grid-template-columns: 11rem 1fr 2.5rem;
+  gap: var(--gap-2);
+  align-items: center;
+  font-size: var(--step--1);
+}
+
+.bars__track {
+  height: 0.7rem;
+  background: var(--line);
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.bars__fill {
+  display: block;
+  height: 100%;
+  background: var(--alarm);
+}
+
+.bars__fill--ok {
+  background: var(--canvas);
+}
+
+.bars__count {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--gap-2);
+  margin: 0;
+}
+
+.facts dt {
+  color: var(--ink-soft);
+  font-size: var(--step--1);
+}
+
+.facts dd {
+  margin: 0;
+  font-family: var(--display);
+  font-size: var(--step-2);
+  font-weight: 700;
+}
+
+/* Map ------------------------------------------------------------------- */
+
+.map {
+  width: 100%;
+  height: 100%;
+  background: var(--line);
+}
+
+.map--pickable {
+  cursor: crosshair;
+}
+
+/* The street map is the background here: a little paler and less colourful than it comes. */
+.map-tiles {
+  filter: saturate(0.55) brightness(1.04) contrast(0.94);
+}
+
+/* The map fills its side of the page, so its focus ring is drawn inside the edge. */
+.map:focus-visible {
+  outline-offset: -3px;
+}
+
+/* A pin is a coloured disc with a drawing of what is there. */
+.pin {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 2.5px solid var(--card);
+  border-radius: 50%;
+  color: var(--card);
+  box-shadow: 0 2px 6px rgb(26 35 29 / 40%);
+}
+
+.pin svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.pin--restaurant {
+  background: var(--canvas);
+}
+
+.pin--door {
+  background: var(--ink);
+}
+
+.pin--rider {
+  background: var(--lane);
+  box-shadow:
+    0 0 0 7px rgb(29 91 191 / 22%),
+    0 2px 6px rgb(26 35 29 / 40%);
+}
+
+.pin--point {
+  background: var(--turmeric);
+  color: var(--ink);
+}
+
+/*
+  A moved marker glides to its new place. The time matches how often positions arrive, so a
+  rider reported every few seconds looks like one continuous ride. Not while zooming, when
+  Leaflet moves every marker itself.
+*/
+.leaflet-marker-icon {
+  transition: transform 2.8s linear;
+}
+
+.leaflet-zoom-anim .leaflet-marker-icon,
+.leaflet-dragging .leaflet-marker-icon {
+  transition: none;
+}
+
+.leaflet-control-zoom a {
+  color: var(--ink);
+}
+
+/* Dotted when the line only joins the stops; solid once it is known to follow the streets. */
+.route-line {
+  stroke: var(--lane);
+  stroke-width: 4;
+  stroke-dasharray: 2 9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  fill: none;
+}
+
+.route-line--road {
+  stroke-width: 5;
+  stroke-dasharray: none;
+  stroke-opacity: 0.85;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+  }
+}
