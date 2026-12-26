@@ -121,7 +121,7 @@ pub struct DelaySummary {
 #[derive(Debug, Serialize, ToSchema)]
 pub struct SupportAnswer {
     /// Names the order's real status token.
-    #[schema(example = "Your order 0b6f2c11 is READY. The food is waiting while we find a rider.")]
+    #[schema(example = "Your order is READY. The food is waiting while we find a rider.")]
     pub answer: String,
     pub order_id: Option<OrderId>,
     pub status: Option<OrderStatus>,

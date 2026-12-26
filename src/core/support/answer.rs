@@ -9,9 +9,8 @@ use crate::types::{DelayReason, OrderStatus};
 /// The answer to `intent`, stating the order's real status token and no other.
 pub fn write(intent: Intent, facts: &Facts) -> String {
     let order = &facts.get_order_status;
-    let id = order.order_id.to_string();
-    let short = id.get(id.len() - 8..).unwrap_or(&id);
-    let opening = format!("Your order {short} is {}.", order.status);
+    // Which order is meant is in the reply's `order_id`; the sentence does not repeat it.
+    let opening = format!("Your order is {}.", order.status);
     let mut sentences = vec![opening, stage(facts).to_owned()];
     if intent == Intent::Other {
         sentences.insert(
