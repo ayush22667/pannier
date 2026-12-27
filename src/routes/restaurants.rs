@@ -12,6 +12,7 @@ use crate::{
 };
 
 const MAX_LISTED: u32 = 50;
+const MAX_DISTANCE_M: f64 = 10_000.0;
 
 #[derive(Serialize, ToSchema)]
 pub struct RestaurantView {
@@ -30,7 +31,7 @@ pub struct RestaurantsResponse {
     restaurants: Vec<RestaurantView>,
 }
 
-/// The restaurants nearest to a place, closest first, at most 50.
+/// The restaurants within 10 km of a place, closest first, at most 50.
 #[utoipa::path(get, path = "/api/restaurants", operation_id = "list_restaurants", tag = "orders", security(("bearer" = [])),
     params(("lat" = f64, Query, example = 12.9716), ("lng" = f64, Query, example = 77.5946)),
     responses(
@@ -43,20 +44,26 @@ pub async fn list(
     _caller: AuthUser,
     ValidatedQuery(near): ValidatedQuery<LatLng>,
 ) -> Result<Json<RestaurantsResponse>, AppError> {
-    let found = accounts::restaurants_near(&mut *state.db.conn().await?, near, MAX_LISTED).await?;
+    let found = accounts::restaurants_near(
+        &mut *state.db.conn().await?,
+        near,
+        MAX_DISTANCE_M,
+        MAX_LISTED,
+    )
+    .await?;
     Ok(Json(RestaurantsResponse {
         restaurants: found
             .into_iter()
-            .map(|restaurant| {
+            .filter_map(|restaurant| {
                 let location = LatLng::new(restaurant.lat, restaurant.lng);
-                #[allow(clippy::cast_possible_truncation)] // half the planet at most
-                let distance_m = near.haversine_m(location).round() as i64;
-                RestaurantView {
+                let distance_m = near.haversine_m(location);
+                #[allow(clippy::cast_possible_truncation)] // at most MAX_DISTANCE_M
+                (distance_m <= MAX_DISTANCE_M).then(|| RestaurantView {
                     id: restaurant.id,
                     name: restaurant.name,
                     location,
-                    distance_m,
-                }
+                    distance_m: distance_m.round() as i64,
+                })
             })
             .collect(),
     }))

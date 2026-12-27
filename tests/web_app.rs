@@ -41,19 +41,22 @@ async fn each_party_lists_its_own_orders() {
 async fn restaurants_are_listed_nearest_first() {
     let app = TestApp::spawn(|_| {}).await;
     let token = app.actors(0, 0, 1, 2).await.customers.remove(0).token;
-    let register = |name: &'static str, lat: f64| {
+    let register = |name: &'static str, lat: f64, lng: f64| {
         let account = json!({
             "email": format!("{name}@example.com"), "password": "correct-horse", "name": name,
-            "role": "restaurant", "location": {"lat": lat, "lng": 77.6},
+            "role": "restaurant", "location": {"lat": lat, "lng": lng},
         });
         app.send(
             app.request(Method::POST, "/api/auth/register", None)
                 .json(&account),
         )
     };
-    register("far", 13.2).await.expect(201);
-    register("near", 12.99).await.expect(201);
-    register("nearest", 12.981).await.expect(201);
+    register("another-city", 13.2, 77.6).await.expect(201);
+    // Under 10 km north and under 10 km east, but 12 km away.
+    register("too-far", 13.06, 77.68).await.expect(201);
+    register("edge", 13.06, 77.6).await.expect(201);
+    register("near", 12.99, 77.6).await.expect(201);
+    register("nearest", 12.981, 77.6).await.expect(201);
 
     let listed = app
         .get("/api/restaurants?lat=12.98&lng=77.6", &token)
@@ -65,9 +68,15 @@ async fn restaurants_are_listed_nearest_first() {
         .iter()
         .map(|restaurant| restaurant["name"].as_str().unwrap())
         .collect();
-    assert_eq!(names, ["nearest", "near", "far"]);
+    assert_eq!(names, ["nearest", "near", "edge"]);
     let metres = listed["restaurants"][0]["distance_m"].as_i64().unwrap();
     assert!((100..125).contains(&metres), "{metres}");
+
+    let nowhere = app
+        .get("/api/restaurants?lat=28.61&lng=77.2", &token)
+        .await
+        .expect(200);
+    assert_eq!(nowhere["restaurants"], serde_json::json!([]));
 
     // The place is required: nothing is assumed about where the caller is.
     for query in ["", "?lat=12.98", "?lat=91&lng=0"] {

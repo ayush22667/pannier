@@ -351,7 +351,7 @@ The full reference is served at `/docs`, and the OpenAPI document at `/openapi.j
 | `GET /api/auth/me` | any user | own account |
 | `POST /api/orders` | customer | places an order |
 | `GET /api/orders` | any user | own orders, unfinished first, at most 30 |
-| `GET /api/restaurants?lat=&lng=` | any user | the 50 restaurants nearest to a place |
+| `GET /api/restaurants?lat=&lng=` | any user | up to 50 restaurants within 10 km of a place, nearest first |
 | `GET /api/orders/{id}` | parties to the order | order with a fresh ETA |
 | `POST /api/orders/{id}/status` | restaurant, rider, customer | `{"status": "READY"}` |
 | `GET /api/orders/{id}/track` | parties to the order | live event stream |

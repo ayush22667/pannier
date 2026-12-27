@@ -250,14 +250,18 @@ pub struct Restaurant {
 }
 
 /// The restaurants nearest to `near`, closest first, at most `limit`. The newest wins a tie.
+/// They come from a square reaching `radius_m` each way, so its corners lie farther out.
 ///
 /// Distance is compared on a flat map of the neighbourhood, which orders places correctly at
 /// city scale and needs no geometry extension.
 pub async fn restaurants_near(
     conn: &mut PgConn,
     near: LatLng,
+    radius_m: f64,
     limit: u32,
 ) -> AppResult<Vec<Restaurant>> {
+    let south_west = near.offset_m(-radius_m, -radius_m);
+    let north_east = near.offset_m(radius_m, radius_m);
     // A degree of longitude is shorter than one of latitude by this factor.
     let shrink = near.lat.to_radians().cos();
     let flat_distance = sql::<Double>("power(lat - ")
@@ -268,6 +272,8 @@ pub async fn restaurants_near(
         .bind::<Double, _>(shrink)
         .sql(", 2)");
     restaurants::table
+        .filter(restaurants::lat.between(south_west.lat, north_east.lat))
+        .filter(restaurants::lng.between(south_west.lng, north_east.lng))
         .order((flat_distance, restaurants::id.desc()))
         .limit(i64::from(limit))
         .select((

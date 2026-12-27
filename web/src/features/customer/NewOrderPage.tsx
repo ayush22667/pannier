@@ -103,7 +103,7 @@ export function NewOrderPage() {
             </h2>
             <Problem>{nearby.error && describe(nearby.error)}</Problem>
             {around === null && <p className="hint">Restaurants near your pin are listed once you've placed it.</p>}
-            {nearby.data?.length === 0 && <p className="hint">No restaurant has signed up yet.</p>}
+            {nearby.data?.length === 0 && <p className="hint">No restaurants deliver here yet. Try moving the pin.</p>}
             <div className="choices" role="radiogroup" aria-label="Restaurant">
               {places.map((option) => (
                 <button

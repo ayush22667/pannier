@@ -65,7 +65,7 @@ export const orders = {
 };
 
 export const restaurants = {
-  /** The restaurants nearest to `near`, closest first. */
+  /** The restaurants within 10 km of `near`, closest first. */
   near: (token: string, near: LatLng) =>
     request<{ restaurants: Restaurant[] }>(`/api/restaurants?lat=${near.lat}&lng=${near.lng}`, { token }).then(
       (reply) => reply.restaurants,
