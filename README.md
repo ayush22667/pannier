@@ -7,7 +7,7 @@ A food delivery service: it takes orders, finds a rider for each one, and shows 
 | | URL |
 |---|---|
 | Web app | <https://pannier-staging.up.railway.app> |
-| Backend API | `https://pannier-staging.up.railway.app/api` |
+| Backend API | <https://pannier-staging.up.railway.app/api> |
 | API docs | <https://pannier-staging.up.railway.app/docs> |
 
 [Quick start](#quick-start) | [Try out the API](#try-out-the-api) | [Web app](#web-app) | [Test logins](#test-logins) | [Feature status](#feature-status) | [API](#api) | [Configuration](#configuration) | [Deployment](#deployment) | [AI usage](#ai-usage-log) | [Architecture](ARCHITECTURE.md)
