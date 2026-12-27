@@ -95,6 +95,107 @@ And these are the usual places to start:
 | A new tracking event | `TrackKind` and `Tracker::apply` in `core/tracking.rs` |
 | The database schema | a new directory in `migrations/`, then `db/schema.rs` |
 
+## Data model
+
+The tables are created by `migrations/`. This diagram has the columns that matter for the design and leaves out the rest.
+
+```mermaid
+erDiagram
+  accounts ||--o| customers : "is a"
+  accounts ||--o| restaurants : "is a"
+  accounts ||--o| riders : "is a"
+  accounts ||--o{ orders : places
+  restaurants ||--o{ orders : prepares
+  riders |o--o{ orders : carries
+  orders ||--o{ offers : "is offered in"
+  riders ||--o{ offers : receives
+  orders ||--o| payments : "is paid by"
+  orders ||--o{ order_events : logs
+
+  accounts {
+    uuid id PK
+    text role
+    text email UK
+    text password_hash
+  }
+  customers {
+    uuid id PK, FK
+    double lat
+    double lng
+  }
+  restaurants {
+    uuid id PK, FK
+    text name
+    double lat
+    double lng
+  }
+  riders {
+    uuid id PK, FK
+    int capacity
+    int active_load
+  }
+  orders {
+    uuid id PK
+    uuid customer_id FK
+    uuid restaurant_id FK
+    uuid rider_id FK "null until accepted"
+    text status
+    text payment_status
+    jsonb items
+    bigint total_cents
+    text idempotency_key
+    timestamptz next_dispatch_at "dispatch outbox"
+    int version
+  }
+  offers {
+    uuid id PK
+    uuid order_id FK
+    uuid rider_id FK
+    text status
+    int round
+    timestamptz expires_at
+  }
+  payments {
+    uuid order_id PK, FK
+    text status
+    bigint amount_cents
+    text provider_event_id
+  }
+  order_events {
+    bigint id PK
+    uuid order_id FK
+    text kind
+    text from_status
+    text to_status
+    jsonb data
+  }
+  webhook_events {
+    text id PK "the provider's event id"
+    uuid order_id "no foreign key"
+    jsonb payload
+    text outcome
+  }
+```
+
+- Everyone who can log in has a row in `accounts`. What only one role needs is in that role's table, under the same id. Admins have no table of their own.
+- An order keeps its own copy of the items, the total and both locations, so a restaurant that moves later doesn't change old orders.
+- Money is stored in cents, as an integer.
+- `active_load` counts the orders a rider has accepted and not finished. Open offers aren't in it, so dispatch counts those separately.
+- Allowed statuses are checked by the application, not by the database.
+
+Redis holds only what we can afford to lose:
+
+| Key | What's in it |
+|---|---|
+| `riders:geo` | the latest position of each rider, as a GEO set |
+| `riders:seen` | when each rider last pinged, as a sorted set |
+| `dispatch` | the stream of orders waiting for a dispatch attempt |
+| `offers:{rider}` | the marker that says an offer may be waiting |
+| `route:…`, `shape:…`, `surge:…` | caches for routes, map lines and surge |
+| `rl:…` | rate limit buckets |
+
+Tracking updates go over the pub/sub channels `order:{id}` and `rider:{id}`, which store nothing.
+
 ## Dispatch
 
 If you only read two functions, make them `dispatch::handle` and `offers::accept`.
@@ -168,6 +269,18 @@ Offer deadlines use the Postgres clock and rate limits use the Redis clock, so a
 Every status change, offer, assignment and payment is also written to `order_events`, in the same transaction as the change itself. If an order did something you can't explain, look there first.
 
 Nearly all the tests in `tests/` start the real service with its own database and talk to it over HTTP. `dispatch_race.rs` is the one to run whenever you change anything about offers or locking. For the bigger picture there's the simulator, which behaves like a crowd of ordinary clients and then checks the results from the outside.
+
+## Trade-offs
+
+| We chose | Instead of | What it costs |
+|---|---|---|
+| Row locks and unique indexes in Postgres to stop double assignment | a lock in Redis | every dispatch and accept needs a Postgres transaction, and dispatches in the same area wait for each other |
+| An outbox column, polled every 200 ms | adding to the queue from the request | up to 200 ms of delay and a steady trickle of queries |
+| Offering an order to one rider at a time | asking several riders at once | each ignored offer costs the order 30 seconds |
+| Rider positions only in Redis | storing every ping in Postgres | no history of where a rider has been, and positions are gone until the next ping if Redis is wiped |
+| Server-Sent Events | WebSockets | updates go one way, so riders send their position as ordinary requests |
+| Support replies written by our code | letting the model write them | replies sound plainer, and only the questions we have a tool for get an answer |
+| One binary for everything | separate services | the parts are released together, though `api` and `worker` can still be scaled separately |
 
 ## Known limits
 
